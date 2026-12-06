@@ -17,11 +17,13 @@ The following statements in older project materials are superseded by this initi
 - Separate always-running worker process.
 - Linux VPS + Nginx reverse proxy + process manager for application hosting.
 
-## Resolved pre-schema decisions (2026-12-06)
-Recorded as approved in `docs/KWOMS_PRE_SCHEMA_APPROVAL_PACKAGE_ALL_THREE_APPROVED.md` (**Approver:** `Md Robi`, **Role:** `Admin`, **Approval date:** `2026-12-06`):
+## Resolved Milestone 1 decisions (2026-12-06)
+Recorded as approved by **Md Robi** (`Role: Admin`, `Approval date: 2026-12-06`):
 - **Assistance-to-expense linkage (`POL-04` — Resolved / APPROVED, 2026-12-06):** `AssistanceRecord` is modeled as a strict `1:1` specialization of `Expense` (`assistance_records.expense_id` `UNIQUE NOT NULL` referencing `expenses.id`, `expenses.category = 'BENEFICIARY_ASSISTANCE'`), producing a single `ASSISTANCE` ledger debit.
 - **Conditional Milestone 1 baseline sign-off (`POL-07` — Resolved for M1 / APPROVED — Conditional M1 Baseline, 2026-12-06):** Conditional baseline approval granted for `PRD v1.1` and `SRS v2.1` authorizing Milestone 1 non-production schema and migration development only, adopting the unified 3-role approval table (`Organization representative: Md Robi`, `Project owner: Md Robi`, `Technical lead: Md Robi`). Milestone 2–7 `TBD` policies and final production release remain gated.
 - **Receipt history cardinality (`POL-14A` — Resolved / APPROVED, 2026-12-06):** `Donation -> Receipt` and `ContributionPayment -> Receipt` use `1..many` historical records (`ACTIVE | SUPERSEDED | CANCELLED`), at most one `ACTIVE` receipt per source, and a linear `replaces_receipt_id` chain. (`POL-14B` receipt numbering format and replacement/reissue/cancellation wording remains **Undecided** and deferred to Milestone 5.)
+- **Committee approval evidence format (`POL-05` / `TBD-14` — Resolved / APPROVED, 2026-12-06):** Approval evidence files are **mandatory** for all refunds (`refunds.approval_evidence_file_id NOT NULL`) and all expenses requiring committee approval including beneficiary assistance (`Migration 10 CHECK`), alongside mandatory committee approval reference and date. Routine expenses approved by the admin within the BDT 5,000 threshold do not require committee approval evidence files. Evidence retention policy remains aligned with `POL-18` (M7).
+- **Non-production Neon setup & region (`POL-17A` — Non-Prod Architecture APPROVED, 2026-12-06; Non-Prod Verified):** Dedicated non-production Neon project (Singapore `aws-ap-southeast-1`; Vercel Functions in `sin1`), root branch as shared development/staging baseline with temporary branches for migration testing, separate production Neon project when production is approved, `DATABASE_URL` pooled runtime + `DATABASE_URL_UNPOOLED` direct migration connection. Non-production Migrations 01–10 are applied and verified via `prisma migrate status` and live database invariant tests (`TECH-02`); no production DB creation or migration is authorized.
 
 ## Deferred and unresolved business decisions still requiring explicit owner confirmation
 Do not treat prior assistant recommendations as approved:
@@ -39,10 +41,10 @@ Do not treat prior assistant recommendations as approved:
 - SMS provider/sender identity/templates (`POL-12` / `TBD-08`).
 - Payment provider, credentials and callback contract (SSLCommerz was planned, not confirmed integrated) (`POL-13` / `TBD-09`).
 - Gateway fee accounting policy: source scope (`POL-03A`), > BDT 5,000 approval threshold (`POL-03B`), and treatment of fees on Zakat donations (`POL-03C`).
-- Hosting-region and Neon project/branch setup (`POL-17A` / `TBD-15`).
+- Production domain/DNS and production Neon project provisioning (`POL-17A` M7 production gate; non-prod Neon architecture approved 2026-12-06).
 - Vercel-compatible durable job/queue provider (`POL-17C` / `TBD-15`).
 - Private object-storage vendor (`POL-17B` / `TBD-15`).
-- Committee approval evidence format and retention (`POL-05` / `TBD-14`).
+- Committee approval evidence retention period (`POL-18` / `TBD-14`; `POL-05` file optionality resolved 2026-12-06).
 - Performance test conditions (`DEF-02` / `TBD-11`).
 - Final unconditional / production organizational sign-off of PRD v1.1 and SRS v2.1 (`POL-07` M7 production gate; conditional M1 baseline resolved 2026-12-06).
 - Official logo, brand assets, color palette, typography, and public copy (`DEF-01` / `TBD-12`).

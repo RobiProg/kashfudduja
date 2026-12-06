@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadLocalEnv } from "../src/lib/env/load-local-env";
 import { isDatabaseConfigured, parseServerEnv, validateServerEnv } from "../src/lib/env/server";
 
 const validEnv = {
@@ -41,5 +45,32 @@ describe("server environment validation", () => {
           "postgresql://PLACEHOLDER_USER:PLACEHOLDER_PASSWORD@ep-placeholder.neon.tech/kwoms_dev",
       }),
     ).toBe(false);
+  });
+
+  it("loads .env.local over .env without overriding explicit environment variables", () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "kwoms-env-test-"));
+    try {
+      writeFileSync(
+        path.join(tmpDir, ".env"),
+        'FROM_ENV="from-dot-env"\nSHARED_KEY="from-dot-env"\nEXPLICIT_KEY="from-dot-env"\n',
+      );
+      writeFileSync(
+        path.join(tmpDir, ".env.local"),
+        'FROM_LOCAL="from-dot-env-local"\nSHARED_KEY="from-dot-env-local"\nEXPLICIT_KEY="from-dot-env-local"\n',
+      );
+
+      const targetEnv: Record<string, string | undefined> = {
+        EXPLICIT_KEY: "from-shell",
+      };
+
+      loadLocalEnv({ cwd: tmpDir, targetEnv });
+
+      expect(targetEnv.EXPLICIT_KEY).toBe("from-shell");
+      expect(targetEnv.SHARED_KEY).toBe("from-dot-env-local");
+      expect(targetEnv.FROM_LOCAL).toBe("from-dot-env-local");
+      expect(targetEnv.FROM_ENV).toBe("from-dot-env");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

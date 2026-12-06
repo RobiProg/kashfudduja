@@ -7,7 +7,11 @@
 //   authoring only; M2-M7 TBD policies and production deployment remain gated.
 // - POL-14A (Approved 2026-12-06): 1..many receipt history per Donation / ContributionPayment with
 //   linear replaces_receipt_id chain; max-1-ACTIVE partial unique indexes enforced in SQL Migration 10.
-// - POL-05 (Pending): approval_evidence_file_id remains nullable on Refund and Expense until decided.
+// - POL-05 (Approved 2026-12-06): Mandatory committee approval evidence file on all refunds
+//   (NOT NULL) and all expenses requiring committee approval including beneficiary assistance
+//   (CHECK); routine admin expenses <= BDT 5,000 do not require committee approval evidence files.
+// - POL-17A (Approved Non-Prod Architecture 2026-12-06): Dedicated non-prod Neon project (Singapore
+//   preferred) + separate prod project later; live execution awaits provisioned credentials.
 // - POL-03A/B/C (Deferred M5): 2-source nullable gateway-fee FKs retained on Expense.
 // - Deferred M5/M6 tables (DonorAccessToken, PaymentWebhookEvent, DurableJob, RateLimitRecord)
 //   and their enums are excluded from Milestone 1.
@@ -879,8 +883,8 @@ model Refund {
   status                 RefundStatus @default(REQUESTED)
   committeeApprovalRef   String       @map("committee_approval_ref")
   committeeApprovalDate  DateTime     @map("committee_approval_date") @db.Date
-  /// POL-05 UNDECIDED: Nullable placeholder only; NOT NULL vs NULLABLE in Migration 06/10 awaits owner approval.
-  approvalEvidenceFileId String?      @map("approval_evidence_file_id") @db.Uuid
+  /// POL-05 APPROVED (2026-12-06): Mandatory committee approval evidence file (NOT NULL) on all refunds.
+  approvalEvidenceFileId String       @map("approval_evidence_file_id") @db.Uuid
   providerRefundRef      String?      @unique @map("provider_refund_ref")
   recordedByUserId       String       @map("recorded_by_user_id") @db.Uuid
   processedAt            DateTime?    @map("processed_at") @db.Timestamptz(6)
@@ -888,7 +892,7 @@ model Refund {
   updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   donation             Donation           @relation(fields: [donationId], references: [id], onDelete: Restrict)
-  approvalEvidenceFile File?              @relation("RefundApprovalEvidenceFile", fields: [approvalEvidenceFileId], references: [id], onDelete: Restrict)
+  approvalEvidenceFile File               @relation("RefundApprovalEvidenceFile", fields: [approvalEvidenceFileId], references: [id], onDelete: Restrict)
   recordedByUser       User               @relation("RefundRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
   ledgerTransaction    LedgerTransaction?
 
@@ -941,7 +945,7 @@ model Expense {
   requiresCommitteeApproval   Boolean         @default(false) @map("requires_committee_approval")
   committeeApprovalRef        String?         @map("committee_approval_ref")
   committeeApprovalDate       DateTime?       @map("committee_approval_date") @db.Date
-  /// POL-05 UNDECIDED: Nullable placeholder only; NOT NULL vs NULLABLE in Migration 07/10 awaits owner approval.
+  /// POL-05 APPROVED (2026-12-06): Mandatory (NOT NULL via Migration 10 CHECK) when committee approval applies (including BENEFICIARY_ASSISTANCE); optional for routine admin expenses <= BDT 5,000.
   approvalEvidenceFileId      String?         @map("approval_evidence_file_id") @db.Uuid
   proofFileId                 String?         @map("proof_file_id") @db.Uuid
   isNegativeBalanceOverride   Boolean         @default(false) @map("is_negative_balance_override")

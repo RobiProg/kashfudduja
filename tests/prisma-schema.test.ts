@@ -265,22 +265,22 @@ describe("Milestone 1 Prisma schema offline validation (Stage 1B.2)", () => {
     expect(getModelBlock("ContributionPayment")).toMatch(/receipts\s+Receipt\[\]/);
   });
 
-  it("keeps POL-05 approval_evidence_file_id unresolved (nullable) and documents SQL-only constraints separately", () => {
+  it("enforces POL-05 approved mandatory evidence on refunds and committee-approved expenses", () => {
     const refundBlock = getModelBlock("Refund");
-    expect(refundBlock).toContain("POL-05 UNDECIDED");
+    expect(refundBlock).toContain("POL-05 APPROVED");
     expect(refundBlock).toMatch(
-      /approvalEvidenceFileId\s+String\?\s+@map\("approval_evidence_file_id"\)\s+@db\.Uuid/,
+      /approvalEvidenceFileId\s+String\s+@map\("approval_evidence_file_id"\)\s+@db\.Uuid/,
     );
 
     const expenseBlock = getModelBlock("Expense");
-    expect(expenseBlock).toContain("POL-05 UNDECIDED");
+    expect(expenseBlock).toContain("POL-05 APPROVED");
     expect(expenseBlock).toMatch(
       /approvalEvidenceFileId\s+String\?\s+@map\("approval_evidence_file_id"\)\s+@db\.Uuid/,
     );
 
     // Explicitly verify documentation distinguishes Prisma-enforced vs SQL-only constraints
     expect(neonDocText).toContain("Prisma-enforced structural constraints");
-    expect(neonDocText).toContain("SQL-only invariants deferred to reviewed Migrations 01–10");
+    expect(neonDocText).toContain("SQL-only invariants implemented in reviewed Migration 10");
     expect(neonDocText).toContain("EXCLUDE USING gist");
     expect(neonDocText).toContain("full-reversal-only contribution reversal enforcement");
   });
