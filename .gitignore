@@ -1,0 +1,36 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+
+# Next.js
+/.next/
+/out/
+/build/
+
+# Generated Prisma client
+/src/generated/prisma/
+
+# Environment variables (keep .env.example committed; never commit real secrets)
+.env
+.env*.local
+!.env.example
+
+# Testing & logs
+/coverage
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Vercel
+/.vercel
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# OS / Editor
+.DS_Store
+Thumbs.db

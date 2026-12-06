@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+:root {
+  /* Provisional visual tokens per docs/DESIGN_SYSTEM.md (TBD-12 pending official brand assets) */
+  --kwoms-primary: #176b52;
+  --kwoms-primary-hover: #125642;
+  --kwoms-primary-soft: #e8f3ef;
+  --kwoms-bg: #f7f8f6;
+  --kwoms-surface: #ffffff;
+  --kwoms-border: #dde3df;
+  --kwoms-text: #18221e;
+  --kwoms-text-muted: #53615b;
+  --kwoms-warning-bg: #fef7e6;
+  --kwoms-warning-border: #e7c578;
+  --kwoms-warning-text: #734d08;
+}
+
+body {
+  background-color: var(--kwoms-bg);
+  color: var(--kwoms-text);
+  font-family:
+    var(--font-sans),
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--kwoms-primary);
+  outline-offset: 2px;
+}

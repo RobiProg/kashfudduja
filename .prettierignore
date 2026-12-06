@@ -1,0 +1,12 @@
+.next
+node_modules
+coverage
+src/generated
+source_documents
+design_references
+docs
+prompts
+skills
+AGENTS.md
+README.md
+package-lock.json

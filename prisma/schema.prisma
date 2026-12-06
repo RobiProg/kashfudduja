@@ -1,0 +1,1275 @@
+// KWOMS Milestone 1 Prisma Schema (Offline Schema Authoring — Stage 1B)
+//
+// Authoritative policies & boundaries reflected:
+// - POL-04 (Approved 2026-12-06): AssistanceRecord is a strict 1:1 specialization of Expense
+//   (assistance_records.expense_id UNIQUE NOT NULL -> expenses.id; category = BENEFICIARY_ASSISTANCE).
+// - POL-07 (Approved Conditional M1 Baseline 2026-12-06): Authorizes M1 non-production schema
+//   authoring only; M2-M7 TBD policies and production deployment remain gated.
+// - POL-14A (Approved 2026-12-06): 1..many receipt history per Donation / ContributionPayment with
+//   linear replaces_receipt_id chain; max-1-ACTIVE partial unique indexes enforced in SQL Migration 10.
+// - POL-05 (Pending): approval_evidence_file_id remains nullable on Refund and Expense until decided.
+// - POL-03A/B/C (Deferred M5): 2-source nullable gateway-fee FKs retained on Expense.
+// - Deferred M5/M6 tables (DonorAccessToken, PaymentWebhookEvent, DurableJob, RateLimitRecord)
+//   and their enums are excluded from Milestone 1.
+// - Database-level partial unique indexes, CHECK constraints, and triggers are deferred to
+//   reviewed PostgreSQL SQL migrations (never `prisma db push` in production).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =============================================================================
+// Enums (Milestone 1 Active Scope Only)
+// =============================================================================
+
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum OtpPurpose {
+  LOGIN
+  SENSITIVE_ACTION
+  ADMIN_HANDOVER
+  ADMIN_RECOVERY
+}
+
+enum OtpChallengeStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  LOCKED
+  CONSUMED
+}
+
+enum AuthSessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AdminHandoverType {
+  STANDARD_HANDOVER
+  EMERGENCY_RECOVERY
+}
+
+enum AdminHandoverStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum FileAccessClassification {
+  PUBLIC
+  MEMBER_RESTRICTED
+  PRIVATE_OPERATIONAL
+  HIGHLY_SENSITIVE
+}
+
+enum FileUploadStatus {
+  PENDING_UPLOAD
+  AVAILABLE
+  ARCHIVED
+  DELETED
+}
+
+enum FundStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum MembershipApplicationStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+  LEFT
+}
+
+enum ContributionObligationStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  UNPAID
+}
+
+enum PaymentMethod {
+  ONLINE
+  CASH
+  BANK_TRANSFER
+  MFS_OFFLINE
+}
+
+enum PaymentVerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  REJECTED
+}
+
+enum PaymentSourceType {
+  DONATION
+  CONTRIBUTION_PAYMENT
+}
+
+enum PaymentAttemptStatus {
+  INITIATED
+  PENDING
+  VERIFIED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  PROCESSING
+  SUCCESSFUL
+  FAILED
+}
+
+enum ReceiptStatus {
+  ACTIVE
+  SUPERSEDED
+  CANCELLED
+}
+
+enum ExpenseCategory {
+  OPERATIONAL
+  BENEFICIARY_ASSISTANCE
+  GATEWAY_FEE
+  OTHER
+}
+
+enum ExpenseStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum LedgerTransactionType {
+  CONTRIBUTION
+  DONATION
+  REFUND
+  EXPENSE
+  ASSISTANCE
+  TRANSFER
+  ADJUSTMENT
+}
+
+enum LedgerEntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum ReconciliationStatus {
+  MATCHED
+  DISCREPANCY
+  RESOLVED
+}
+
+enum BeneficiaryStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AnnouncementAudience {
+  PUBLIC
+  MEMBERS
+}
+
+enum NotificationType {
+  CONTRIBUTION_REMINDER
+  MEMBERSHIP_UPDATE
+  PAYMENT_STATUS
+  ANNOUNCEMENT
+  GENERAL
+}
+
+enum ReminderCycle {
+  DAY_25_CURRENT
+  DAY_05_FOLLOWING
+  DAY_15_FOLLOWING
+}
+
+enum NotificationChannel {
+  IN_APP
+  SMS
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+// =============================================================================
+// Identity, Authentication, Files, Audit & Settings (Migration 01-03)
+// =============================================================================
+
+model User {
+  id        String     @id @default(uuid()) @db.Uuid
+  phone     String     @unique
+  fullName  String     @map("full_name")
+  role      UserRole
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  member                       Member?
+  otpChallenges                OtpChallenge[]
+  authSessions                 AuthSession[]
+  handoversFrom                AdminHandoverRecord[]   @relation("HandoverFromUser")
+  handoversTo                  AdminHandoverRecord[]   @relation("HandoverToUser")
+  handoversInitiated           AdminHandoverRecord[]   @relation("HandoverInitiatedBy")
+  reviewedApplications         MembershipApplication[] @relation("ReviewedApplications")
+  uploadedFiles                File[]                  @relation("UploadedFiles")
+  auditLogs                    AuditLog[]              @relation("AuditActor")
+  updatedSettings              SystemSetting[]         @relation("SettingUpdatedBy")
+  changedSettingHistory        SystemSettingHistory[]  @relation("SettingHistoryChangedBy")
+  recordedOpeningBalances      OpeningBalance[]        @relation("OpeningBalanceRecordedBy")
+  verifiedContributionPayments ContributionPayment[]   @relation("ContributionVerifiedBy")
+  verifiedDonations            Donation[]              @relation("DonationVerifiedBy")
+  recordedRefunds              Refund[]                @relation("RefundRecordedBy")
+  issuedReceipts               Receipt[]               @relation("ReceiptIssuedBy")
+  recordedExpenses             Expense[]               @relation("ExpenseRecordedBy")
+  recordedFundTransfers        FundTransfer[]          @relation("TransferRecordedBy")
+  recordedLedgerAdjustments    LedgerAdjustment[]      @relation("AdjustmentRecordedBy")
+  recordedReconciliations      Reconciliation[]        @relation("ReconciliationRecordedBy")
+  recordedAssistanceRecords    AssistanceRecord[]      @relation("AssistanceRecordedBy")
+  approvedBeneficiaryMedia     BeneficiaryMedia[]      @relation("BeneficiaryMediaApprovedBy")
+  createdActivities            Activity[]              @relation("ActivityCreatedBy")
+  createdAnnouncements         Announcement[]          @relation("AnnouncementCreatedBy")
+  notifications                Notification[]          @relation("NotificationUser")
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model OtpChallenge {
+  id                String             @id @default(uuid()) @db.Uuid
+  userId            String?            @map("user_id") @db.Uuid
+  phone             String
+  purpose           OtpPurpose
+  codeHash          String             @map("code_hash")
+  status            OtpChallengeStatus @default(PENDING)
+  attemptCount      Int                @default(0) @map("attempt_count")
+  maxAttempts       Int                @map("max_attempts")
+  expiresAt         DateTime           @map("expires_at") @db.Timestamptz(6)
+  resendAvailableAt DateTime           @map("resend_available_at") @db.Timestamptz(6)
+  verifiedAt        DateTime?          @map("verified_at") @db.Timestamptz(6)
+  consumedAt        DateTime?          @map("consumed_at") @db.Timestamptz(6)
+  requestIpHash     String?            @map("request_ip_hash")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([phone, purpose, createdAt])
+  @@index([userId, purpose, status])
+  @@index([expiresAt])
+  @@map("otp_challenges")
+}
+
+model AuthSession {
+  id                   String            @id @default(uuid()) @db.Uuid
+  userId               String            @map("user_id") @db.Uuid
+  tokenHash            String            @unique @map("token_hash")
+  status               AuthSessionStatus @default(ACTIVE)
+  freshOtpVerifiedAt   DateTime?         @map("fresh_otp_verified_at") @db.Timestamptz(6)
+  lastActivityAt       DateTime          @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  idleExpiresAt        DateTime          @map("idle_expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt    DateTime          @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt            DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  revocationReason     String?           @map("revocation_reason")
+  rotatedFromSessionId String?           @unique @map("rotated_from_session_id") @db.Uuid
+  userAgent            String?           @map("user_agent")
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rotatedFromSession AuthSession? @relation("SessionRotation", fields: [rotatedFromSessionId], references: [id], onDelete: SetNull)
+  rotatedToSession   AuthSession? @relation("SessionRotation")
+
+  @@index([userId, status])
+  @@index([absoluteExpiresAt])
+  @@map("auth_sessions")
+}
+
+model AdminHandoverRecord {
+  id                       String              @id @default(uuid()) @db.Uuid
+  handoverType             AdminHandoverType   @map("handover_type")
+  fromAdminUserId          String              @map("from_admin_user_id") @db.Uuid
+  toAdminUserId            String              @map("to_admin_user_id") @db.Uuid
+  initiatedByUserId        String?             @map("initiated_by_user_id") @db.Uuid
+  status                   AdminHandoverStatus @default(PENDING)
+  reason                   String
+  custodianVerificationRef String?             @map("custodian_verification_ref")
+  evidenceFileId           String?             @map("evidence_file_id") @db.Uuid
+  completedAt              DateTime?           @map("completed_at") @db.Timestamptz(6)
+  createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  fromAdminUser   User  @relation("HandoverFromUser", fields: [fromAdminUserId], references: [id], onDelete: Restrict)
+  toAdminUser     User  @relation("HandoverToUser", fields: [toAdminUserId], references: [id], onDelete: Restrict)
+  initiatedByUser User? @relation("HandoverInitiatedBy", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  evidenceFile    File? @relation("HandoverEvidenceFile", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([fromAdminUserId])
+  @@index([toAdminUserId])
+  @@map("admin_handover_records")
+}
+
+model File {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  storageProvider      String                   @map("storage_provider")
+  bucketName           String                   @map("bucket_name")
+  bucketKey            String                   @map("bucket_key")
+  originalFilename     String                   @map("original_filename")
+  mimeType             String                   @map("mime_type")
+  sizeBytes            Int                      @map("size_bytes")
+  sha256Checksum       String?                  @map("sha256_checksum")
+  accessClassification FileAccessClassification @map("access_classification")
+  status               FileUploadStatus         @default(PENDING_UPLOAD)
+  uploadedByUserId     String?                  @map("uploaded_by_user_id") @db.Uuid
+  uploadedAt           DateTime?                @map("uploaded_at") @db.Timestamptz(6)
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  uploadedByUser       User?                 @relation("UploadedFiles", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  handoverEvidences    AdminHandoverRecord[] @relation("HandoverEvidenceFile")
+  campaignMedia        CampaignMedia[]
+  openingBalances      OpeningBalance[]
+  contributionProofs   ContributionPayment[] @relation("ContributionProofFile")
+  donationProofs       Donation[]            @relation("DonationProofFile")
+  refundApprovals      Refund[]              @relation("RefundApprovalEvidenceFile")
+  receiptPdfs          Receipt[]             @relation("ReceiptPdfFile")
+  expenseApprovals     Expense[]             @relation("ExpenseApprovalEvidenceFile")
+  expenseProofs        Expense[]             @relation("ExpenseProofFile")
+  adjustmentEvidences  LedgerAdjustment[]    @relation("AdjustmentEvidenceFile")
+  reconciliationFiles  Reconciliation[]      @relation("ReconciliationEvidenceFile")
+  beneficiaryDocuments BeneficiaryDocument[]
+  beneficiaryMedia     BeneficiaryMedia[]
+  activityMedia        ActivityMedia[]
+
+  @@unique([storageProvider, bucketName, bucketKey])
+  @@index([accessClassification, status])
+  @@index([uploadedByUserId])
+  @@map("files")
+}
+
+model AuditLog {
+  id                String   @id @default(uuid()) @db.Uuid
+  actorUserId       String?  @map("actor_user_id") @db.Uuid
+  actorRoleSnapshot String?  @map("actor_role_snapshot")
+  action            String
+  entityType        String   @map("entity_type")
+  entityId          String?  @map("entity_id")
+  requestId         String?  @map("request_id")
+  metadata          Json?
+  occurredAt        DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  actorUser User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([occurredAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId, occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id              String   @id @default(uuid()) @db.Uuid
+  key             String   @unique
+  value           Json
+  description     String?
+  isSensitive     Boolean  @default(false) @map("is_sensitive")
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  updatedByUser User?                  @relation("SettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  history       SystemSettingHistory[]
+
+  @@unique([id, key])
+  @@map("system_settings")
+}
+
+model SystemSettingHistory {
+  id              String    @id @default(uuid()) @db.Uuid
+  settingId       String    @map("setting_id") @db.Uuid
+  settingKey      String    @map("setting_key")
+  value           Json
+  effectiveFrom   DateTime  @map("effective_from") @db.Timestamptz(6)
+  effectiveTo     DateTime? @map("effective_to") @db.Timestamptz(6)
+  changeReason    String?   @map("change_reason")
+  changedByUserId String?   @map("changed_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  setting       SystemSetting @relation(fields: [settingId, settingKey], references: [id, key], onDelete: Restrict)
+  changedByUser User?         @relation("SettingHistoryChangedBy", fields: [changedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([settingId, effectiveFrom])
+  @@index([settingKey, effectiveFrom])
+  @@index([settingId, effectiveFrom])
+  @@map("system_setting_history")
+}
+
+// =============================================================================
+// Funds & Campaigns (Migration 04)
+// =============================================================================
+
+model Fund {
+  id          String     @id @default(uuid()) @db.Uuid
+  code        String     @unique
+  name        String     @unique
+  description String?
+  isZakat     Boolean    @default(false) @map("is_zakat")
+  status      FundStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  campaigns            Campaign[]
+  openingBalance       OpeningBalance?
+  contributionPayments ContributionPayment[]
+  donations            Donation[]
+  expenses             Expense[]
+  outgoingTransfers    FundTransfer[]        @relation("TransferSourceFund")
+  incomingTransfers    FundTransfer[]        @relation("TransferDestinationFund")
+  ledgerAdjustments    LedgerAdjustment[]
+  ledgerEntries        LedgerEntry[]
+  reconciliations      Reconciliation[]
+
+  @@index([status, isZakat])
+  @@map("funds")
+}
+
+model Campaign {
+  id           String         @id @default(uuid()) @db.Uuid
+  slug         String         @unique
+  title        String
+  description  String
+  fundId       String         @map("fund_id") @db.Uuid
+  targetAmount Decimal?       @map("target_amount") @db.Decimal(14, 2)
+  status       CampaignStatus @default(DRAFT)
+  startsAt     DateTime?      @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime?      @map("ends_at") @db.Timestamptz(6)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  fund              Fund               @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  media             CampaignMedia[]
+  donations         Donation[]
+  expenses          Expense[]
+  ledgerAdjustments LedgerAdjustment[]
+  ledgerEntries     LedgerEntry[]
+
+  @@index([fundId, status])
+  @@index([status])
+  @@map("campaigns")
+}
+
+model CampaignMedia {
+  id          String    @id @default(uuid()) @db.Uuid
+  campaignId  String    @map("campaign_id") @db.Uuid
+  fileId      String    @map("file_id") @db.Uuid
+  mediaType   MediaType @map("media_type")
+  caption     String?
+  isCover     Boolean   @default(false) @map("is_cover")
+  isPublished Boolean   @default(false) @map("is_published")
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  file     File     @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([campaignId, isPublished, sortOrder])
+  @@map("campaign_media")
+}
+
+model OpeningBalance {
+  id               String   @id @default(uuid()) @db.Uuid
+  fundId           String   @unique @map("fund_id") @db.Uuid
+  amount           Decimal  @db.Decimal(14, 2)
+  effectiveDate    DateTime @map("effective_date") @db.Date
+  note             String?
+  evidenceFileId   String?  @map("evidence_file_id") @db.Uuid
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  fund           Fund  @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  evidenceFile   File? @relation(fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  recordedByUser User  @relation("OpeningBalanceRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@map("opening_balances")
+}
+
+// =============================================================================
+// Membership & Monthly Contributions (Migration 05)
+// =============================================================================
+
+model MembershipApplication {
+  id               String                      @id @default(uuid()) @db.Uuid
+  applicantName    String                      @map("applicant_name")
+  phone            String
+  email            String?
+  address          String?
+  occupation       String?
+  notes            String?
+  status           MembershipApplicationStatus @default(SUBMITTED)
+  reviewedByUserId String?                     @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt       DateTime?                   @map("reviewed_at") @db.Timestamptz(6)
+  reviewNotes      String?                     @map("review_notes")
+  createdAt        DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  reviewedByUser User?   @relation("ReviewedApplications", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  member         Member?
+
+  @@index([status, createdAt])
+  @@index([phone])
+  @@map("membership_applications")
+}
+
+model Member {
+  id                   String       @id @default(uuid()) @db.Uuid
+  userId               String       @unique @map("user_id") @db.Uuid
+  membershipId         String       @unique @map("membership_id")
+  applicationId        String?      @unique @map("application_id") @db.Uuid
+  fullName             String       @map("full_name")
+  phone                String
+  email                String?
+  address              String?
+  status               MemberStatus @default(ACTIVE)
+  approvedAt           DateTime     @map("approved_at") @db.Timestamptz(6)
+  obligationStartYear  Int          @map("obligation_start_year")
+  obligationStartMonth Int          @map("obligation_start_month")
+  statusEffectiveDate  DateTime?    @map("status_effective_date") @db.Date
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                   User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  application            MembershipApplication?   @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  donor                  Donor?
+  obligations            ContributionObligation[]
+  contributionPayments   ContributionPayment[]
+  contributionCredits    ContributionCredit[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+
+  @@index([status])
+  @@map("members")
+}
+
+model ContributionObligation {
+  id              String                       @id @default(uuid()) @db.Uuid
+  memberId        String                       @map("member_id") @db.Uuid
+  obligationYear  Int                          @map("obligation_year")
+  obligationMonth Int                          @map("obligation_month")
+  amountDue       Decimal                      @map("amount_due") @db.Decimal(14, 2)
+  amountPaid      Decimal                      @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  status          ContributionObligationStatus @default(PENDING)
+  generatedAt     DateTime                     @default(now()) @map("generated_at") @db.Timestamptz(6)
+  createdAt       DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  member                 Member                         @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  paymentAllocations     ContributionAllocation[]
+  creditAllocations      ContributionCreditAllocation[]
+  notifications          Notification[]
+  notificationDeliveries NotificationDelivery[]
+
+  @@unique([memberId, id])
+  @@unique([memberId, obligationYear, obligationMonth])
+  @@index([obligationYear, obligationMonth, status])
+  @@map("contribution_obligations")
+}
+
+model ContributionPayment {
+  id               String                    @id @default(uuid()) @db.Uuid
+  memberId         String                    @map("member_id") @db.Uuid
+  designatedFundId String                    @map("designated_fund_id") @db.Uuid
+  amount           Decimal                   @db.Decimal(14, 2)
+  method           PaymentMethod
+  status           PaymentVerificationStatus @default(PENDING)
+  offlineReference String?                   @map("offline_reference")
+  proofFileId      String?                   @map("proof_file_id") @db.Uuid
+  verifiedByUserId String?                   @map("verified_by_user_id") @db.Uuid
+  verifiedAt       DateTime?                 @map("verified_at") @db.Timestamptz(6)
+  rejectionReason  String?                   @map("rejection_reason")
+  isReversed       Boolean                   @default(false) @map("is_reversed")
+  reversedAt       DateTime?                 @map("reversed_at") @db.Timestamptz(6)
+  createdAt        DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  member               Member                      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  designatedFund       Fund                        @relation(fields: [designatedFundId], references: [id], onDelete: Restrict)
+  proofFile            File?                       @relation("ContributionProofFile", fields: [proofFileId], references: [id], onDelete: Restrict)
+  verifiedByUser       User?                       @relation("ContributionVerifiedBy", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+  targets              ContributionPaymentTarget[]
+  allocations          ContributionAllocation[]
+  advanceCredit        ContributionCredit?
+  paymentAttempts      PaymentAttempt[]
+  receipts             Receipt[]
+  gatewayFeeExpenses   Expense[]                   @relation("ExpenseSourceContributionPayment")
+  ledgerTransaction    LedgerTransaction?
+  reversedByAdjustment LedgerAdjustment?           @relation("ContributionPaymentReversal")
+
+  @@unique([memberId, id])
+  @@index([memberId, createdAt])
+  @@index([status, createdAt])
+  @@index([designatedFundId])
+  @@map("contribution_payments")
+}
+
+model ContributionPaymentTarget {
+  id                    String   @id @default(uuid()) @db.Uuid
+  contributionPaymentId String   @map("contribution_payment_id") @db.Uuid
+  targetYear            Int      @map("target_year")
+  targetMonth           Int      @map("target_month")
+  priorityOrder         Int      @map("priority_order")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  contributionPayment ContributionPayment @relation(fields: [contributionPaymentId], references: [id], onDelete: Restrict)
+
+  @@unique([contributionPaymentId, targetYear, targetMonth])
+  @@unique([contributionPaymentId, priorityOrder])
+  @@map("contribution_payment_targets")
+}
+
+model ContributionAllocation {
+  id                    String   @id @default(uuid()) @db.Uuid
+  memberId              String   @map("member_id") @db.Uuid
+  contributionPaymentId String   @map("contribution_payment_id") @db.Uuid
+  obligationId          String   @map("obligation_id") @db.Uuid
+  amount                Decimal  @db.Decimal(14, 2)
+  reversesAllocationId  String?  @unique @map("reverses_allocation_id") @db.Uuid
+  replacesAllocationId  String?  @unique @map("replaces_allocation_id") @db.Uuid
+  allocatedAt           DateTime @default(now()) @map("allocated_at") @db.Timestamptz(6)
+
+  contributionPayment  ContributionPayment     @relation(fields: [memberId, contributionPaymentId], references: [memberId, id], onDelete: Restrict, map: "fk_contrib_alloc_member_payment")
+  obligation           ContributionObligation  @relation(fields: [memberId, obligationId], references: [memberId, id], onDelete: Restrict, map: "fk_contrib_alloc_member_obligation")
+  reversesAllocation   ContributionAllocation? @relation("ContributionAllocationReversal", fields: [memberId, contributionPaymentId, obligationId, reversesAllocationId], references: [memberId, contributionPaymentId, obligationId, id], onDelete: Restrict, map: "fk_contrib_alloc_reverses")
+  reversedByAllocation ContributionAllocation? @relation("ContributionAllocationReversal")
+  replacesAllocation   ContributionAllocation? @relation("ContributionAllocationReplacement", fields: [memberId, contributionPaymentId, replacesAllocationId], references: [memberId, contributionPaymentId, id], onDelete: Restrict, map: "fk_contrib_alloc_replaces")
+  replacedByAllocation ContributionAllocation? @relation("ContributionAllocationReplacement")
+
+  @@unique([memberId, contributionPaymentId, obligationId, id], map: "uq_contrib_alloc_mpo_id")
+  @@unique([memberId, contributionPaymentId, obligationId, reversesAllocationId], map: "uq_contrib_alloc_mpo_rev")
+  @@unique([memberId, contributionPaymentId, id], map: "uq_contrib_alloc_mp_id")
+  @@unique([memberId, contributionPaymentId, replacesAllocationId], map: "uq_contrib_alloc_mp_rep")
+  @@index([contributionPaymentId, obligationId])
+  @@index([memberId, allocatedAt])
+  @@index([obligationId])
+  @@map("contribution_allocations")
+}
+
+model ContributionCredit {
+  id              String    @id @default(uuid()) @db.Uuid
+  memberId        String    @map("member_id") @db.Uuid
+  sourcePaymentId String    @unique @map("source_payment_id") @db.Uuid
+  originalAmount  Decimal   @map("original_amount") @db.Decimal(14, 2)
+  remainingAmount Decimal   @map("remaining_amount") @db.Decimal(14, 2)
+  isReversed      Boolean   @default(false) @map("is_reversed")
+  reversedAt      DateTime? @map("reversed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  member        Member                         @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  sourcePayment ContributionPayment            @relation(fields: [memberId, sourcePaymentId], references: [memberId, id], onDelete: Restrict)
+  targets       ContributionCreditTarget[]
+  allocations   ContributionCreditAllocation[]
+
+  @@unique([memberId, id])
+  @@unique([memberId, sourcePaymentId])
+  @@index([memberId, remainingAmount])
+  @@map("contribution_credits")
+}
+
+model ContributionCreditTarget {
+  id            String   @id @default(uuid()) @db.Uuid
+  creditId      String   @map("credit_id") @db.Uuid
+  targetYear    Int      @map("target_year")
+  targetMonth   Int      @map("target_month")
+  priorityOrder Int      @map("priority_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  credit ContributionCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+
+  @@unique([creditId, targetYear, targetMonth])
+  @@unique([creditId, priorityOrder])
+  @@map("contribution_credit_targets")
+}
+
+model ContributionCreditAllocation {
+  id                         String   @id @default(uuid()) @db.Uuid
+  memberId                   String   @map("member_id") @db.Uuid
+  creditId                   String   @map("credit_id") @db.Uuid
+  obligationId               String   @map("obligation_id") @db.Uuid
+  amount                     Decimal  @db.Decimal(14, 2)
+  reversesCreditAllocationId String?  @unique @map("reverses_credit_allocation_id") @db.Uuid
+  replacesCreditAllocationId String?  @unique @map("replaces_credit_allocation_id") @db.Uuid
+  allocatedAt                DateTime @default(now()) @map("allocated_at") @db.Timestamptz(6)
+
+  credit                     ContributionCredit            @relation(fields: [memberId, creditId], references: [memberId, id], onDelete: Restrict, map: "fk_credit_alloc_member_credit")
+  obligation                 ContributionObligation        @relation(fields: [memberId, obligationId], references: [memberId, id], onDelete: Restrict, map: "fk_credit_alloc_member_obligation")
+  reversesCreditAllocation   ContributionCreditAllocation? @relation("ContributionCreditAllocationReversal", fields: [memberId, creditId, obligationId, reversesCreditAllocationId], references: [memberId, creditId, obligationId, id], onDelete: Restrict, map: "fk_credit_alloc_reverses")
+  reversedByCreditAllocation ContributionCreditAllocation? @relation("ContributionCreditAllocationReversal")
+  replacesCreditAllocation   ContributionCreditAllocation? @relation("ContributionCreditAllocationReplacement", fields: [memberId, creditId, replacesCreditAllocationId], references: [memberId, creditId, id], onDelete: Restrict, map: "fk_credit_alloc_replaces")
+  replacedByCreditAllocation ContributionCreditAllocation? @relation("ContributionCreditAllocationReplacement")
+
+  @@unique([memberId, creditId, obligationId, id], map: "uq_credit_alloc_mco_id")
+  @@unique([memberId, creditId, obligationId, reversesCreditAllocationId], map: "uq_credit_alloc_mco_rev")
+  @@unique([memberId, creditId, id], map: "uq_credit_alloc_mc_id")
+  @@unique([memberId, creditId, replacesCreditAllocationId], map: "uq_credit_alloc_mc_rep")
+  @@index([creditId, obligationId])
+  @@index([memberId, allocatedAt])
+  @@index([obligationId])
+  @@map("contribution_credit_allocations")
+}
+
+// =============================================================================
+// Donors, Donations, Payment Attempts, Idempotency, Refunds & Receipts (Migration 06)
+// =============================================================================
+
+model Donor {
+  id          String   @id @default(uuid()) @db.Uuid
+  donorNumber String   @unique @map("donor_number")
+  memberId    String?  @unique @map("member_id") @db.Uuid
+  fullName    String   @map("full_name")
+  phone       String?
+  email       String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  member    Member?    @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  donations Donation[]
+
+  @@index([phone])
+  @@map("donors")
+}
+
+model Donation {
+  id                String                    @id @default(uuid()) @db.Uuid
+  donorId           String                    @map("donor_id") @db.Uuid
+  fundId            String                    @map("fund_id") @db.Uuid
+  campaignId        String?                   @map("campaign_id") @db.Uuid
+  amount            Decimal                   @db.Decimal(14, 2)
+  isZakat           Boolean                   @default(false) @map("is_zakat")
+  isAnonymousPublic Boolean                   @default(false) @map("is_anonymous_public")
+  method            PaymentMethod
+  status            PaymentVerificationStatus @default(PENDING)
+  offlineReference  String?                   @map("offline_reference")
+  proofFileId       String?                   @map("proof_file_id") @db.Uuid
+  verifiedByUserId  String?                   @map("verified_by_user_id") @db.Uuid
+  verifiedAt        DateTime?                 @map("verified_at") @db.Timestamptz(6)
+  rejectionReason   String?                   @map("rejection_reason")
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  donor              Donor              @relation(fields: [donorId], references: [id], onDelete: Restrict)
+  fund               Fund               @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  campaign           Campaign?          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  proofFile          File?              @relation("DonationProofFile", fields: [proofFileId], references: [id], onDelete: Restrict)
+  verifiedByUser     User?              @relation("DonationVerifiedBy", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+  paymentAttempts    PaymentAttempt[]
+  refunds            Refund[]
+  receipts           Receipt[]
+  gatewayFeeExpenses Expense[]          @relation("ExpenseSourceDonation")
+  ledgerTransaction  LedgerTransaction?
+
+  @@index([donorId, createdAt])
+  @@index([fundId, status])
+  @@index([campaignId, status])
+  @@index([status, createdAt])
+  @@map("donations")
+}
+
+model PaymentAttempt {
+  id                     String               @id @default(uuid()) @db.Uuid
+  sourceType             PaymentSourceType    @map("source_type")
+  donationId             String?              @map("donation_id") @db.Uuid
+  contributionPaymentId  String?              @map("contribution_payment_id") @db.Uuid
+  provider               String
+  providerSessionId      String?              @map("provider_session_id")
+  providerTransactionRef String?              @unique @map("provider_transaction_ref")
+  amount                 Decimal              @db.Decimal(14, 2)
+  currency               String               @default("BDT")
+  status                 PaymentAttemptStatus @default(INITIATED)
+  providerPayload        Json?                @map("provider_payload")
+  verifiedAt             DateTime?            @map("verified_at") @db.Timestamptz(6)
+  failedAt               DateTime?            @map("failed_at") @db.Timestamptz(6)
+  createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  donation            Donation?            @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  contributionPayment ContributionPayment? @relation(fields: [contributionPaymentId], references: [id], onDelete: Restrict)
+
+  @@index([donationId])
+  @@index([contributionPaymentId])
+  @@index([provider, providerSessionId])
+  @@map("payment_attempts")
+}
+
+model IdempotencyRecord {
+  id             String            @id @default(uuid()) @db.Uuid
+  scope          String
+  idempotencyKey String            @map("idempotency_key")
+  requestHash    String            @map("request_hash")
+  status         IdempotencyStatus @default(IN_PROGRESS)
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  expiresAt      DateTime?         @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([scope, idempotencyKey])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model Refund {
+  id                     String       @id @default(uuid()) @db.Uuid
+  donationId             String       @map("donation_id") @db.Uuid
+  amount                 Decimal      @db.Decimal(14, 2)
+  reason                 String
+  status                 RefundStatus @default(REQUESTED)
+  committeeApprovalRef   String       @map("committee_approval_ref")
+  committeeApprovalDate  DateTime     @map("committee_approval_date") @db.Date
+  /// POL-05 UNDECIDED: Nullable placeholder only; NOT NULL vs NULLABLE in Migration 06/10 awaits owner approval.
+  approvalEvidenceFileId String?      @map("approval_evidence_file_id") @db.Uuid
+  providerRefundRef      String?      @unique @map("provider_refund_ref")
+  recordedByUserId       String       @map("recorded_by_user_id") @db.Uuid
+  processedAt            DateTime?    @map("processed_at") @db.Timestamptz(6)
+  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  donation             Donation           @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  approvalEvidenceFile File?              @relation("RefundApprovalEvidenceFile", fields: [approvalEvidenceFileId], references: [id], onDelete: Restrict)
+  recordedByUser       User               @relation("RefundRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  ledgerTransaction    LedgerTransaction?
+
+  @@index([donationId, status])
+  @@map("refunds")
+}
+
+model Receipt {
+  id                    String            @id @default(uuid()) @db.Uuid
+  receiptNumber         String            @unique @map("receipt_number")
+  sourceType            PaymentSourceType @map("source_type")
+  donationId            String?           @map("donation_id") @db.Uuid
+  contributionPaymentId String?           @map("contribution_payment_id") @db.Uuid
+  status                ReceiptStatus     @default(ACTIVE)
+  replacesReceiptId     String?           @unique @map("replaces_receipt_id") @db.Uuid
+  replacementReason     String?           @map("replacement_reason")
+  amount                Decimal           @db.Decimal(14, 2)
+  pdfFileId             String?           @map("pdf_file_id") @db.Uuid
+  issuedByUserId        String?           @map("issued_by_user_id") @db.Uuid
+  issuedAt              DateTime          @default(now()) @map("issued_at") @db.Timestamptz(6)
+  supersededAt          DateTime?         @map("superseded_at") @db.Timestamptz(6)
+  cancelledAt           DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  donation            Donation?            @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  contributionPayment ContributionPayment? @relation(fields: [contributionPaymentId], references: [id], onDelete: Restrict)
+  replacesReceipt     Receipt?             @relation("ReceiptReplacement", fields: [replacesReceiptId], references: [id], onDelete: Restrict)
+  replacedByReceipt   Receipt?             @relation("ReceiptReplacement")
+  pdfFile             File?                @relation("ReceiptPdfFile", fields: [pdfFileId], references: [id], onDelete: Restrict)
+  issuedByUser        User?                @relation("ReceiptIssuedBy", fields: [issuedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([donationId, status])
+  @@index([contributionPaymentId, status])
+  @@map("receipts")
+}
+
+// =============================================================================
+// Finance & Ledger (Migration 07)
+// =============================================================================
+
+model Expense {
+  id                          String          @id @default(uuid()) @db.Uuid
+  fundId                      String          @map("fund_id") @db.Uuid
+  campaignId                  String?         @map("campaign_id") @db.Uuid
+  category                    ExpenseCategory
+  description                 String
+  expenseDate                 DateTime        @map("expense_date") @db.Date
+  amount                      Decimal         @db.Decimal(14, 2)
+  status                      ExpenseStatus   @default(PENDING)
+  requiresCommitteeApproval   Boolean         @default(false) @map("requires_committee_approval")
+  committeeApprovalRef        String?         @map("committee_approval_ref")
+  committeeApprovalDate       DateTime?       @map("committee_approval_date") @db.Date
+  /// POL-05 UNDECIDED: Nullable placeholder only; NOT NULL vs NULLABLE in Migration 07/10 awaits owner approval.
+  approvalEvidenceFileId      String?         @map("approval_evidence_file_id") @db.Uuid
+  proofFileId                 String?         @map("proof_file_id") @db.Uuid
+  isNegativeBalanceOverride   Boolean         @default(false) @map("is_negative_balance_override")
+  negativeOverrideReason      String?         @map("negative_override_reason")
+  sourceDonationId            String?         @map("source_donation_id") @db.Uuid
+  sourceContributionPaymentId String?         @map("source_contribution_payment_id") @db.Uuid
+  recordedByUserId            String          @map("recorded_by_user_id") @db.Uuid
+  confirmedAt                 DateTime?       @map("confirmed_at") @db.Timestamptz(6)
+  createdAt                   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  fund                      Fund                 @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  campaign                  Campaign?            @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  approvalEvidenceFile      File?                @relation("ExpenseApprovalEvidenceFile", fields: [approvalEvidenceFileId], references: [id], onDelete: Restrict)
+  proofFile                 File?                @relation("ExpenseProofFile", fields: [proofFileId], references: [id], onDelete: Restrict)
+  sourceDonation            Donation?            @relation("ExpenseSourceDonation", fields: [sourceDonationId], references: [id], onDelete: Restrict)
+  sourceContributionPayment ContributionPayment? @relation("ExpenseSourceContributionPayment", fields: [sourceContributionPaymentId], references: [id], onDelete: Restrict)
+  recordedByUser            User                 @relation("ExpenseRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  assistanceRecord          AssistanceRecord?
+  ledgerTransaction         LedgerTransaction?
+
+  @@index([fundId, status])
+  @@index([campaignId, status])
+  @@index([category, status])
+  @@index([sourceDonationId])
+  @@index([sourceContributionPaymentId])
+  @@map("expenses")
+}
+
+model FundTransfer {
+  id                String   @id @default(uuid()) @db.Uuid
+  sourceFundId      String   @map("source_fund_id") @db.Uuid
+  destinationFundId String   @map("destination_fund_id") @db.Uuid
+  amount            Decimal  @db.Decimal(14, 2)
+  reason            String
+  transferDate      DateTime @map("transfer_date") @db.Date
+  recordedByUserId  String   @map("recorded_by_user_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sourceFund        Fund               @relation("TransferSourceFund", fields: [sourceFundId], references: [id], onDelete: Restrict)
+  destinationFund   Fund               @relation("TransferDestinationFund", fields: [destinationFundId], references: [id], onDelete: Restrict)
+  recordedByUser    User               @relation("TransferRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  ledgerTransaction LedgerTransaction?
+
+  @@index([sourceFundId, createdAt])
+  @@index([destinationFundId, createdAt])
+  @@map("fund_transfers")
+}
+
+model LedgerAdjustment {
+  id                            String               @id @default(uuid()) @db.Uuid
+  fundId                        String               @map("fund_id") @db.Uuid
+  campaignId                    String?              @map("campaign_id") @db.Uuid
+  direction                     LedgerEntryDirection
+  amount                        Decimal              @db.Decimal(14, 2)
+  reason                        String
+  adjustmentDate                DateTime             @map("adjustment_date") @db.Date
+  reversesTransactionId         String?              @map("reverses_transaction_id") @db.Uuid
+  reversesContributionPaymentId String?              @unique @map("reverses_contribution_payment_id") @db.Uuid
+  evidenceFileId                String?              @map("evidence_file_id") @db.Uuid
+  recordedByUserId              String               @map("recorded_by_user_id") @db.Uuid
+  createdAt                     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  fund                        Fund                 @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  campaign                    Campaign?            @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  reversesTransaction         LedgerTransaction?   @relation("AdjustmentReversalTarget", fields: [reversesTransactionId], references: [id], onDelete: Restrict)
+  reversesContributionPayment ContributionPayment? @relation("ContributionPaymentReversal", fields: [reversesContributionPaymentId], references: [id], onDelete: Restrict)
+  evidenceFile                File?                @relation("AdjustmentEvidenceFile", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  recordedByUser              User                 @relation("AdjustmentRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+  ledgerTransaction           LedgerTransaction?   @relation("AdjustmentSourceTransaction")
+
+  @@index([fundId, createdAt])
+  @@index([reversesTransactionId])
+  @@map("ledger_adjustments")
+}
+
+model LedgerTransaction {
+  id                    String                @id @default(uuid()) @db.Uuid
+  txType                LedgerTransactionType @map("tx_type")
+  occurredAt            DateTime              @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  description           String?
+  contributionPaymentId String?               @unique @map("contribution_payment_id") @db.Uuid
+  donationId            String?               @unique @map("donation_id") @db.Uuid
+  refundId              String?               @unique @map("refund_id") @db.Uuid
+  expenseId             String?               @unique @map("expense_id") @db.Uuid
+  fundTransferId        String?               @unique @map("fund_transfer_id") @db.Uuid
+  ledgerAdjustmentId    String?               @unique @map("ledger_adjustment_id") @db.Uuid
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  contributionPayment ContributionPayment? @relation(fields: [contributionPaymentId], references: [id], onDelete: Restrict)
+  donation            Donation?            @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  refund              Refund?              @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  expense             Expense?             @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  fundTransfer        FundTransfer?        @relation(fields: [fundTransferId], references: [id], onDelete: Restrict)
+  ledgerAdjustment    LedgerAdjustment?    @relation("AdjustmentSourceTransaction", fields: [ledgerAdjustmentId], references: [id], onDelete: Restrict)
+  reversedBy          LedgerAdjustment[]   @relation("AdjustmentReversalTarget")
+  entries             LedgerEntry[]
+
+  @@index([txType, occurredAt])
+  @@index([occurredAt])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id            String               @id @default(uuid()) @db.Uuid
+  transactionId String               @map("transaction_id") @db.Uuid
+  fundId        String               @map("fund_id") @db.Uuid
+  campaignId    String?              @map("campaign_id") @db.Uuid
+  direction     LedgerEntryDirection
+  amount        Decimal              @db.Decimal(14, 2)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  transaction LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  fund        Fund              @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  campaign    Campaign?         @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@index([fundId, createdAt])
+  @@index([campaignId, createdAt])
+  @@index([transactionId])
+  @@map("ledger_entries")
+}
+
+model Reconciliation {
+  id               String               @id @default(uuid()) @db.Uuid
+  periodStart      DateTime             @map("period_start") @db.Date
+  periodEnd        DateTime             @map("period_end") @db.Date
+  accountChannel   String               @map("account_channel")
+  fundId           String?              @map("fund_id") @db.Uuid
+  statementBalance Decimal              @map("statement_balance") @db.Decimal(14, 2)
+  systemBalance    Decimal              @map("system_balance") @db.Decimal(14, 2)
+  differenceAmount Decimal              @map("difference_amount") @db.Decimal(14, 2)
+  status           ReconciliationStatus
+  notes            String?
+  evidenceFileId   String?              @map("evidence_file_id") @db.Uuid
+  recordedByUserId String               @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  fund           Fund? @relation(fields: [fundId], references: [id], onDelete: Restrict)
+  evidenceFile   File? @relation("ReconciliationEvidenceFile", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  recordedByUser User  @relation("ReconciliationRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([periodStart, periodEnd])
+  @@index([status])
+  @@map("reconciliations")
+}
+
+// =============================================================================
+// Beneficiaries & Assistance (Migration 08)
+// =============================================================================
+
+model Beneficiary {
+  id              String            @id @default(uuid()) @db.Uuid
+  beneficiaryCode String            @unique @map("beneficiary_code")
+  fullName        String            @map("full_name")
+  phone           String?
+  address         String?
+  nationalIdRef   String?           @map("national_id_ref")
+  notes           String?
+  status          BeneficiaryStatus @default(ACTIVE)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assistanceRecords AssistanceRecord[]
+  documents         BeneficiaryDocument[]
+  media             BeneficiaryMedia[]
+
+  @@index([status])
+  @@map("beneficiaries")
+}
+
+model AssistanceRecord {
+  id               String   @id @default(uuid()) @db.Uuid
+  beneficiaryId    String   @map("beneficiary_id") @db.Uuid
+  expenseId        String   @unique @map("expense_id") @db.Uuid
+  assistanceDate   DateTime @map("assistance_date") @db.Date
+  purpose          String
+  privateNotes     String?  @map("private_notes")
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  beneficiary    Beneficiary @relation(fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  expense        Expense     @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  recordedByUser User        @relation("AssistanceRecordedBy", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([beneficiaryId, assistanceDate])
+  @@map("assistance_records")
+}
+
+model BeneficiaryDocument {
+  id            String   @id @default(uuid()) @db.Uuid
+  beneficiaryId String   @map("beneficiary_id") @db.Uuid
+  fileId        String   @map("file_id") @db.Uuid
+  title         String
+  documentType  String?  @map("document_type")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  beneficiary Beneficiary @relation(fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  file        File        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([beneficiaryId])
+  @@map("beneficiary_documents")
+}
+
+model BeneficiaryMedia {
+  id               String    @id @default(uuid()) @db.Uuid
+  beneficiaryId    String    @map("beneficiary_id") @db.Uuid
+  fileId           String    @map("file_id") @db.Uuid
+  mediaType        MediaType @map("media_type")
+  caption          String?
+  isPublished      Boolean   @default(false) @map("is_published")
+  consentRecorded  Boolean   @default(false) @map("consent_recorded")
+  approvedByUserId String?   @map("approved_by_user_id") @db.Uuid
+  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  beneficiary    Beneficiary @relation(fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  file           File        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  approvedByUser User?       @relation("BeneficiaryMediaApprovedBy", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([beneficiaryId, isPublished])
+  @@map("beneficiary_media")
+}
+
+// =============================================================================
+// CMS, Announcements & Notifications (Migration 09)
+// =============================================================================
+
+model Activity {
+  id              String        @id @default(uuid()) @db.Uuid
+  slug            String        @unique
+  title           String
+  category        String?
+  description     String
+  activityDate    DateTime      @map("activity_date") @db.Date
+  status          PublishStatus @default(DRAFT)
+  createdByUserId String        @map("created_by_user_id") @db.Uuid
+  publishedAt     DateTime?     @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdByUser User            @relation("ActivityCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  media         ActivityMedia[]
+
+  @@index([status, activityDate])
+  @@map("activities")
+}
+
+model ActivityMedia {
+  id          String    @id @default(uuid()) @db.Uuid
+  activityId  String    @map("activity_id") @db.Uuid
+  fileId      String    @map("file_id") @db.Uuid
+  mediaType   MediaType @map("media_type")
+  caption     String?
+  isCover     Boolean   @default(false) @map("is_cover")
+  isPublished Boolean   @default(false) @map("is_published")
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  file     File     @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([activityId, isPublished, sortOrder])
+  @@map("activity_media")
+}
+
+model Announcement {
+  id              String               @id @default(uuid()) @db.Uuid
+  title           String
+  body            String
+  audience        AnnouncementAudience @default(MEMBERS)
+  status          PublishStatus        @default(DRAFT)
+  createdByUserId String               @map("created_by_user_id") @db.Uuid
+  publishedAt     DateTime?            @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdByUser User @relation("AnnouncementCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([status, audience, publishedAt])
+  @@map("announcements")
+}
+
+model Notification {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String?          @map("user_id") @db.Uuid
+  memberId      String?          @map("member_id") @db.Uuid
+  obligationId  String?          @map("obligation_id") @db.Uuid
+  type          NotificationType
+  title         String
+  body          String
+  reminderCycle ReminderCycle?   @map("reminder_cycle")
+  readAt        DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user       User?                   @relation("NotificationUser", fields: [userId], references: [id], onDelete: Restrict)
+  member     Member?                 @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  obligation ContributionObligation? @relation(fields: [obligationId], references: [id], onDelete: Restrict)
+  deliveries NotificationDelivery[]
+
+  @@index([userId, readAt, createdAt])
+  @@index([memberId, obligationId, reminderCycle])
+  @@map("notifications")
+}
+
+model NotificationDelivery {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  notificationId     String                     @map("notification_id") @db.Uuid
+  memberId           String?                    @map("member_id") @db.Uuid
+  obligationId       String?                    @map("obligation_id") @db.Uuid
+  channel            NotificationChannel
+  reminderCycle      ReminderCycle?             @map("reminder_cycle")
+  status             NotificationDeliveryStatus @default(PENDING)
+  attemptCount       Int                        @default(0) @map("attempt_count")
+  providerMessageRef String?                    @map("provider_message_ref")
+  resultDetail       String?                    @map("result_detail")
+  lastAttemptAt      DateTime?                  @map("last_attempt_at") @db.Timestamptz(6)
+  deliveredAt        DateTime?                  @map("delivered_at") @db.Timestamptz(6)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  notification Notification            @relation(fields: [notificationId], references: [id], onDelete: Restrict)
+  member       Member?                 @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  obligation   ContributionObligation? @relation(fields: [obligationId], references: [id], onDelete: Restrict)
+
+  @@unique([memberId, obligationId, channel, reminderCycle])
+  @@index([notificationId, channel, status])
+  @@map("notification_deliveries")
+}
