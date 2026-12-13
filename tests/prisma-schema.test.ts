@@ -12,18 +12,19 @@ function getModelBlock(modelName: string): string {
   return match![1]!;
 }
 
-describe("Milestone 1 Prisma schema offline validation (Stage 1B.2)", () => {
-  it("contains all 42 Milestone 1 models and 34 active enums, excluding deferred M5/M6 entities", () => {
+describe("KWOMS Prisma schema offline validation (Milestone 1 + Milestone 2)", () => {
+  it("contains all 43 active models (incl. M2 RateLimitRecord) and 35 active enums, excluding deferred M5/M6 entities", () => {
     const modelNames = Array.from(schemaText.matchAll(/^model (\w+) \{/gm), (m) => m[1]);
     const enumNames = Array.from(schemaText.matchAll(/^enum (\w+) \{/gm), (m) => m[1]);
 
-    expect(modelNames).toHaveLength(42);
-    expect(enumNames).toHaveLength(34);
+    expect(modelNames).toHaveLength(43);
+    expect(enumNames).toHaveLength(35);
 
     const expectedModels = [
       "User",
       "OtpChallenge",
       "AuthSession",
+      "RateLimitRecord",
       "AdminHandoverRecord",
       "File",
       "AuditLog",
@@ -67,15 +68,16 @@ describe("Milestone 1 Prisma schema offline validation (Stage 1B.2)", () => {
 
     expect(modelNames).toEqual(expectedModels);
 
-    for (const deferred of [
-      "DonorAccessToken",
-      "PaymentWebhookEvent",
-      "DurableJob",
-      "RateLimitRecord",
-    ]) {
+    for (const deferred of ["DonorAccessToken", "PaymentWebhookEvent", "DurableJob"]) {
       expect(modelNames).not.toContain(deferred);
     }
     expect(enumNames).not.toContain("DurableJobStatus");
+    expect(enumNames).toContain("SensitiveActionKey");
+
+    const otpBlock = getModelBlock("OtpChallenge");
+    expect(otpBlock).toContain("sessionId");
+    expect(otpBlock).toContain("sensitiveAction");
+    expect(otpBlock).toContain("onDelete: Restrict");
   });
 
   it("enforces Decimal(14, 2) on all money fields and consistent date/timestamp/UUID types", () => {

@@ -1,29 +1,29 @@
 import Link from "next/link";
 
-const PLANNED_AREAS = [
+const CAPABILITY_ROADMAP = [
   {
-    title: "Membership & Contributions",
+    title: "Authentication, Sessions & Audit",
     summary:
-      "Public membership applications, administrator approval, monthly obligations, partial/advance allocations, and member receipts.",
+      "Phone OTP login, HTTP-only cookie sessions, CSRF & Origin protection, single active administrator enforcement, and immutable audit logs.",
+    status: "Active (Milestone 2)",
+  },
+  {
+    title: "Funds, Ledger & Expenses",
+    summary:
+      "Permanent funds, temporary campaigns, opening balances, non-Zakat transfers, BDT 5,000 threshold, and fund-level anti-splitting controls.",
+    status: "Next (Milestone 3)",
+  },
+  {
+    title: "Membership & Monthly Contributions",
+    summary:
+      "Membership applications, approval-month obligations, partial/advance payments, and reserved-target advance credit.",
     status: "Planned (Milestone 4)",
   },
   {
-    title: "Donations & Payment Verification",
+    title: "Donations, Beneficiaries & Reporting",
     summary:
-      "Permanent fund and active campaign donations with Zakat restrictions, server-side provider verification, and offline proof review.",
-    status: "Planned (Milestone 5)",
-  },
-  {
-    title: "Unified Fund Ledger & Transparency",
-    summary:
-      "Auditable fund-movement ledger, opening balances, transfers, approval thresholds, and privacy-filtered member transparency.",
-    status: "Planned (Milestones 3 & 7)",
-  },
-  {
-    title: "Beneficiary Privacy & Governance",
-    summary:
-      "Administrator-only beneficiary records, private object storage, external committee approval evidence, and immutable audit history.",
-    status: "Planned (Milestones 2 & 6)",
+      "Server-verified donations, refunds, receipts, private beneficiary assistance, reminders, and ledger-derived reports.",
+    status: "Planned (Milestones 5–7)",
   },
 ];
 
@@ -35,7 +35,7 @@ export default function PublicLandingPage() {
         className="rounded-xl border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] p-6 shadow-xs sm:p-8"
       >
         <div className="inline-flex items-center gap-2 rounded-full bg-[var(--kwoms-primary-soft)] px-3 py-1 text-xs font-medium text-[var(--kwoms-primary)]">
-          Milestone 0 • Application Foundation Shell
+          Milestone 2 • Authentication, Sessions &amp; Audit Foundation
         </div>
 
         <h1
@@ -46,30 +46,30 @@ export default function PublicLandingPage() {
         </h1>
 
         <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--kwoms-text-muted)] sm:text-base">
-          This Next.js App Router modular monolith provides the technical foundation for KWOMS on
-          Vercel and Neon PostgreSQL. Business workflows, OTP authentication, financial ledger
-          tables, payments, and live organization metrics are intentionally not enabled yet and
-          await data model review and owner policy sign-off.
+          KWOMS is built as a Next.js App Router modular monolith on Vercel and Neon PostgreSQL.
+          Phone OTP authentication, HTTP-only cookie sessions, action-bound fresh-OTP authorization,
+          and immutable administrator audit logging are active; financial ledger and donation
+          workflows follow in Milestones 3–6.
         </p>
 
         <div className="mt-6 flex flex-wrap gap-3">
           <Link
-            href="/api/v1/health"
+            href="/login"
             className="inline-flex items-center rounded-lg bg-[var(--kwoms-primary)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--kwoms-primary-hover)]"
           >
-            Inspect API Health Endpoint
+            Sign in with Phone OTP
           </Link>
           <Link
             href="/member"
             className="inline-flex items-center rounded-lg border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] px-4 py-2 text-sm font-medium text-[var(--kwoms-text)] transition-colors hover:bg-[var(--kwoms-bg)]"
           >
-            Member Placeholder
+            Member Portal
           </Link>
           <Link
             href="/admin"
             className="inline-flex items-center rounded-lg border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] px-4 py-2 text-sm font-medium text-[var(--kwoms-text)] transition-colors hover:bg-[var(--kwoms-bg)]"
           >
-            Admin Placeholder
+            Admin Console
           </Link>
         </div>
       </section>
@@ -77,15 +77,15 @@ export default function PublicLandingPage() {
       <section aria-labelledby="roadmap-heading" className="space-y-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <h2 id="roadmap-heading" className="text-lg font-semibold text-[var(--kwoms-text)]">
-            Planned System Capabilities
+            System Capabilities
           </h2>
           <p className="text-xs text-[var(--kwoms-text-muted)]">
-            Structural roadmap only — no fabricated statistics, balances, or testimonials.
+            Structural overview only — no fabricated statistics, balances, or testimonials.
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          {PLANNED_AREAS.map((area) => (
+          {CAPABILITY_ROADMAP.map((area) => (
             <article
               key={area.title}
               className="rounded-xl border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] p-5"

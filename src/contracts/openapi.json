@@ -1,0 +1,187 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KWOMS REST API",
+    "version": "0.2.0",
+    "description": "Kashfudduja Welfare Organization Management System (KWOMS) Milestone 0-2 REST API contract under /api/v1."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Same-origin Next.js Route Handler API boundary"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-kwoms_session"
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-kwoms-csrf"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "requestId"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "requestId": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Service and environment readiness check",
+        "responses": {
+          "200": { "description": "Health payload without secrets" }
+        }
+      }
+    },
+    "/auth/otp/request": {
+      "post": {
+        "summary": "Request a 6-digit OTP challenge (LOGIN, SENSITIVE_ACTION, ADMIN_HANDOVER)",
+        "responses": {
+          "200": { "description": "OTP challenge accepted (never exposes OTP code)" },
+          "403": { "description": "Origin/CSRF or gated recovery rejection" },
+          "429": { "description": "Phone, IP, or cooldown rate limit exceeded" }
+        }
+      }
+    },
+    "/auth/otp/verify": {
+      "post": {
+        "summary": "Verify OTP challenge and issue session cookie or action-bound fresh OTP authorization",
+        "responses": {
+          "200": { "description": "Verified login session or fresh OTP authorization" },
+          "401": { "description": "Invalid or expired OTP" },
+          "429": { "description": "Challenge locked or rate limit exceeded" }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "summary": "Inspect current authenticated user, session, and CSRF token (?passive=1 skips idle refresh)",
+        "security": [{ "cookieAuth": [] }],
+        "parameters": [
+          {
+            "name": "passive",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["0", "1", "true", "false"] }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Active session context" },
+          "401": { "description": "Unauthenticated or expired session" }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "summary": "Revoke current session and clear auth/CSRF cookies",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Session revoked" },
+          "403": { "description": "CSRF/Origin validation failure" }
+        }
+      }
+    },
+    "/admin/handover/initiate": {
+      "post": {
+        "summary": "Initiate standard administrator handover to an ACTIVE MEMBER nominee (requires ADMIN_STANDARD_HANDOVER fresh OTP)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Pending handover record created" },
+          "400": { "description": "Invalid nominee or payload" },
+          "403": { "description": "Forbidden or missing fresh OTP" }
+        }
+      }
+    },
+    "/admin/handover/pending": {
+      "get": {
+        "summary": "List pending standard handover records visible to the active admin or designated nominee",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Pending handover list" }
+        }
+      }
+    },
+    "/admin/handover": {
+      "post": {
+        "summary": "Complete pending standard administrator handover atomically after nominee-session OTP acceptance",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Handover completed and outgoing sessions revoked" },
+          "403": { "description": "Missing outgoing or nominee fresh OTP" }
+        }
+      }
+    },
+    "/admin/recovery": {
+      "post": {
+        "summary": "Emergency administrator recovery (strictly gated until POL-11 custodians confirmed)",
+        "responses": {
+          "403": { "description": "EMERGENCY_RECOVERY_GATED" }
+        }
+      }
+    },
+    "/admin/maintenance/rate-limits": {
+      "post": {
+        "summary": "Clean up expired rate_limit_records via CRON_SECRET or authenticated ADMIN",
+        "responses": {
+          "200": { "description": "Deleted count returned" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/audit-logs": {
+      "get": {
+        "summary": "List immutable audit logs (active ADMIN only; audited)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Cursor-paginated audit logs" },
+          "403": { "description": "Admin role required" }
+        }
+      }
+    },
+    "/audit-logs/export": {
+      "post": {
+        "summary": "Export audit logs (requires single-use AUDIT_LOG_EXPORT fresh OTP)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Exported audit records" },
+          "403": { "description": "Fresh OTP or admin role required" }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "summary": "List system settings with sensitive values masked (active ADMIN only)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Sanitized settings list" }
+        }
+      },
+      "patch": {
+        "summary": "Update SMS/security configuration with effective-dated history (requires SETTINGS_SMS_UPDATE fresh OTP)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Settings updated and history recorded" },
+          "403": { "description": "Fresh OTP or admin role required" }
+        }
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:db": "vitest run tests/db-invariants.integration.test.ts",
+    "admin:bootstrap": "node scripts/bootstrap-admin.mjs",
     "prisma:generate": "prisma generate",
     "postinstall": "prisma generate"
   },

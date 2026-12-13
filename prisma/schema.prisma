@@ -1,4 +1,4 @@
-// KWOMS Milestone 1 Prisma Schema (Offline Schema Authoring — Stage 1B)
+// KWOMS Prisma Schema (Milestones 1–2 Baseline)
 //
 // Authoritative policies & boundaries reflected:
 // - POL-04 (Approved 2026-12-06): AssistanceRecord is a strict 1:1 specialization of Expense
@@ -12,9 +12,11 @@
 //   (CHECK); routine admin expenses <= BDT 5,000 do not require committee approval evidence files.
 // - POL-17A (Approved Non-Prod Architecture 2026-12-06): Dedicated non-prod Neon project (Singapore
 //   preferred) + separate prod project later; live execution awaits provisioned credentials.
+// - POL-10 (Approved 2026-12-07): Action-bound, single-use fresh OTP across 14 SensitiveActionKey values.
+// - TECH-09 (Approved Option B 2026-12-07): Neon-backed RateLimitRecord added in Milestone 2 Migration 11.
 // - POL-03A/B/C (Deferred M5): 2-source nullable gateway-fee FKs retained on Expense.
-// - Deferred M5/M6 tables (DonorAccessToken, PaymentWebhookEvent, DurableJob, RateLimitRecord)
-//   and their enums are excluded from Milestone 1.
+// - Deferred M5/M6 tables (DonorAccessToken, PaymentWebhookEvent, DurableJob)
+//   and their enums are excluded from Milestone 1/2.
 // - Database-level partial unique indexes, CHECK constraints, and triggers are deferred to
 //   reviewed PostgreSQL SQL migrations (never `prisma db push` in production).
 
@@ -46,6 +48,23 @@ enum OtpPurpose {
   SENSITIVE_ACTION
   ADMIN_HANDOVER
   ADMIN_RECOVERY
+}
+
+enum SensitiveActionKey {
+  ADMIN_STANDARD_HANDOVER
+  ADMIN_EMERGENCY_RECOVERY
+  SETTINGS_SMS_UPDATE
+  AUDIT_LOG_EXPORT
+  EXPENSE_NEGATIVE_BALANCE_OVERRIDE
+  EXPENSE_COMMITTEE_CONFIRM
+  FUND_TRANSFER_EXECUTE
+  LEDGER_ADJUSTMENT_CREATE
+  OPENING_BALANCE_CREATE
+  REFUND_PROCESS
+  RECEIPT_OR_OFFLINE_OVERRIDE
+  CONTRIBUTION_CONFIG_UPDATE
+  PAYMENT_CONFIG_UPDATE
+  BENEFICIARY_MEDIA_PUBLISH
 }
 
 enum OtpChallengeStatus {
@@ -294,25 +313,30 @@ model User {
 }
 
 model OtpChallenge {
-  id                String             @id @default(uuid()) @db.Uuid
-  userId            String?            @map("user_id") @db.Uuid
+  id                String              @id @default(uuid()) @db.Uuid
+  userId            String?             @map("user_id") @db.Uuid
+  sessionId         String?             @map("session_id") @db.Uuid
   phone             String
   purpose           OtpPurpose
-  codeHash          String             @map("code_hash")
-  status            OtpChallengeStatus @default(PENDING)
-  attemptCount      Int                @default(0) @map("attempt_count")
-  maxAttempts       Int                @map("max_attempts")
-  expiresAt         DateTime           @map("expires_at") @db.Timestamptz(6)
-  resendAvailableAt DateTime           @map("resend_available_at") @db.Timestamptz(6)
-  verifiedAt        DateTime?          @map("verified_at") @db.Timestamptz(6)
-  consumedAt        DateTime?          @map("consumed_at") @db.Timestamptz(6)
-  requestIpHash     String?            @map("request_ip_hash")
-  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  sensitiveAction   SensitiveActionKey? @map("sensitive_action")
+  actionResourceId  String?             @map("action_resource_id")
+  codeHash          String              @map("code_hash")
+  status            OtpChallengeStatus  @default(PENDING)
+  attemptCount      Int                 @default(0) @map("attempt_count")
+  maxAttempts       Int                 @map("max_attempts")
+  expiresAt         DateTime            @map("expires_at") @db.Timestamptz(6)
+  resendAvailableAt DateTime            @map("resend_available_at") @db.Timestamptz(6)
+  verifiedAt        DateTime?           @map("verified_at") @db.Timestamptz(6)
+  consumedAt        DateTime?           @map("consumed_at") @db.Timestamptz(6)
+  requestIpHash     String?             @map("request_ip_hash")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user User? @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user    User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  session AuthSession? @relation("SessionActionChallenges", fields: [sessionId], references: [id], onDelete: Restrict)
 
   @@index([phone, purpose, createdAt])
   @@index([userId, purpose, status])
+  @@index([userId, sessionId, sensitiveAction, status])
   @@index([expiresAt])
   @@map("otp_challenges")
 }
@@ -332,13 +356,30 @@ model AuthSession {
   userAgent            String?           @map("user_agent")
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  rotatedFromSession AuthSession? @relation("SessionRotation", fields: [rotatedFromSessionId], references: [id], onDelete: SetNull)
-  rotatedToSession   AuthSession? @relation("SessionRotation")
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rotatedFromSession AuthSession?   @relation("SessionRotation", fields: [rotatedFromSessionId], references: [id], onDelete: SetNull)
+  rotatedToSession   AuthSession?   @relation("SessionRotation")
+  actionChallenges   OtpChallenge[] @relation("SessionActionChallenges")
 
   @@index([userId, status])
   @@index([absoluteExpiresAt])
   @@map("auth_sessions")
+}
+
+model RateLimitRecord {
+  id              String    @id @default(uuid()) @db.Uuid
+  scope           String
+  identifierHash  String    @map("identifier_hash")
+  windowStart     DateTime  @map("window_start") @db.Timestamptz(6)
+  windowExpiresAt DateTime  @map("window_expires_at") @db.Timestamptz(6)
+  hitCount        Int       @default(1) @map("hit_count")
+  blockedUntil    DateTime? @map("blocked_until") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([scope, identifierHash, windowStart])
+  @@index([windowExpiresAt])
+  @@map("rate_limit_records")
 }
 
 model AdminHandoverRecord {

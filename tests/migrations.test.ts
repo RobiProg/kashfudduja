@@ -15,14 +15,15 @@ const expectedMigrationDirs = [
   "20261206000008_08_beneficiaries_and_assistance",
   "20261206000009_09_cms_and_notifications",
   "20261206000010_10_indexes_checks_and_triggers",
+  "20261207000011_11_milestone2_rate_limits_and_action_otp",
 ];
 
 function readMigration(dirName: string): string {
   return readFileSync(path.join(migrationsDir, dirName, "migration.sql"), "utf8");
 }
 
-describe("Milestone 1 SQL migrations offline verification (Migrations 01-10)", () => {
-  it("contains migration_lock.toml for postgresql and all 10 ordered migration directories", () => {
+describe("KWOMS SQL migrations offline verification (Migrations 01-11)", () => {
+  it("contains migration_lock.toml for postgresql and all 11 ordered migration directories", () => {
     const lockContent = readFileSync(path.join(migrationsDir, "migration_lock.toml"), "utf8");
     expect(lockContent).toContain('provider = "postgresql"');
 
@@ -69,17 +70,25 @@ describe("Milestone 1 SQL migrations offline verification (Migrations 01-10)", (
     );
   });
 
-  it("excludes all deferred M5/M6 tables and enums across Migrations 01-10", () => {
+  it("excludes all deferred M5/M6 tables and enums across Migrations 01-11", () => {
     const allSql = expectedMigrationDirs.map(readMigration).join("\n");
     for (const deferred of [
       "donor_access_tokens",
       "payment_webhook_events",
       "durable_jobs",
       "DurableJobStatus",
-      "rate_limit_records",
     ]) {
       expect(allSql).not.toContain(deferred);
     }
+
+    const m1Sql = expectedMigrationDirs.slice(0, 10).map(readMigration).join("\n");
+    expect(m1Sql).not.toContain("rate_limit_records");
+
+    const m11 = readMigration(expectedMigrationDirs[10]!);
+    expect(m11).toContain('CREATE TYPE "SensitiveActionKey" AS ENUM');
+    expect(m11).toContain('CREATE TABLE "rate_limit_records"');
+    expect(m11).toContain("chk_otp_challenges_action_binding");
+    expect(m11).toContain("chk_rate_limit_records_bounds");
   });
 
   it("enforces all required partial unique indexes, exclusion constraints, CHECKs, and triggers in Migration 10", () => {

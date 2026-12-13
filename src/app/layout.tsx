@@ -12,7 +12,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "KWOMS — Kashfudduja Welfare Organization Management System",
   description:
-    "Milestone 0 application foundation for Kashfudduja Welfare Organization Management System.",
+    "Kashfudduja Welfare Organization Management System (KWOMS) — Next.js modular monolith.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

@@ -1,28 +1,42 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { AdminSecurityConsole } from "@/components/AdminSecurityConsole";
+import { StatusBadge } from "@/components/StatusBadge";
+import { getServerPageSession } from "@/modules/auth/server-session";
 
-export default function AdminPlaceholderPage() {
+export const dynamic = "force-dynamic";
+
+export default async function AdminPage() {
+  const session = await getServerPageSession();
+  if (!session) {
+    redirect("/login");
+  }
+  if (session.user.role !== "ADMIN") {
+    redirect("/member");
+  }
+
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <div className="rounded-xl border border-[var(--kwoms-warning-border)] bg-[var(--kwoms-warning-bg)] p-6 text-[var(--kwoms-warning-text)]">
-        <p className="text-xs font-semibold tracking-wide uppercase">
-          Milestone 0 Placeholder — Authentication Not Enabled
-        </p>
-        <h1 className="mt-2 text-2xl font-semibold">Administrator Console (Not Yet Active)</h1>
-        <p className="mt-3 text-sm leading-6">
-          This route is a structural placeholder only. Single-active-administrator enforcement,
-          HTTP-only cookie sessions, fresh-OTP sensitive-action gates, and audit logging are
-          scheduled for Milestone 2 and are not implemented in Milestone 0. Do not treat this route
-          as secured or production-ready.
-        </p>
-        <div className="mt-5">
-          <Link
-            href="/"
-            className="inline-flex items-center rounded-lg border border-current px-3.5 py-1.5 text-sm font-medium hover:opacity-85"
-          >
-            Back to Public Landing Shell
-          </Link>
+    <div className="space-y-6">
+      <section className="rounded-xl border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold text-[var(--kwoms-text)]">
+              Administrator Security &amp; Governance Console
+            </h1>
+            <p className="mt-1 text-sm text-[var(--kwoms-text-muted)]">
+              Active single administrator: <strong>{session.user.fullName}</strong> • Session idle
+              limit: 30 minutes (absolute 12 hours).
+            </p>
+          </div>
+          <StatusBadge label="Single Active Admin" tone="success" />
         </div>
-      </div>
-    </main>
+
+        <div className="mt-4 rounded-lg border border-[var(--kwoms-warning-border)] bg-[var(--kwoms-warning-bg)] px-4 py-3 text-xs text-[var(--kwoms-warning-text)]">
+          <strong>Emergency Recovery Gated (POL-11):</strong> Emergency recovery remains disabled
+          until two independent recovery custodian identities and confirmations are recorded.
+        </div>
+      </section>
+
+      <AdminSecurityConsole csrfToken={session.csrfToken} />
+    </div>
   );
 }

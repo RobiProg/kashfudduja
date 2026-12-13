@@ -162,7 +162,7 @@ describe.skipIf(!liveDbReady)(
         ORDER BY tablename
       `;
       const domainTables = tables.filter((t) => t.tablename !== "_prisma_migrations");
-      expect(domainTables).toHaveLength(42);
+      expect(domainTables).toHaveLength(43);
 
       const enums = await prisma.$queryRaw<Array<{ typname: string }>>`
         SELECT t.typname::text AS typname
@@ -170,7 +170,7 @@ describe.skipIf(!liveDbReady)(
         JOIN pg_namespace n ON n.oid = t.typnamespace
         WHERE n.nspname = 'public' AND t.typtype = 'e'
       `;
-      expect(enums).toHaveLength(34);
+      expect(enums).toHaveLength(35);
 
       const extensions = await prisma.$queryRaw<Array<{ extname: string }>>`
         SELECT extname::text AS extname FROM pg_extension WHERE extname = 'btree_gist'
@@ -223,7 +223,7 @@ describe.skipIf(!liveDbReady)(
         FROM _prisma_migrations
         ORDER BY migration_name
       `;
-      expect(migrations).toHaveLength(10);
+      expect(migrations).toHaveLength(11);
       for (const mig of migrations) {
         expect(mig.finished_at).not.toBeNull();
         expect(mig.rolled_back_at).toBeNull();
