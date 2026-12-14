@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "KWOMS REST API",
-    "version": "0.4.0",
-    "description": "Kashfudduja Welfare Organization Management System (KWOMS) Milestone 0-4 REST API contract under /api/v1."
+    "version": "0.3.0",
+    "description": "Kashfudduja Welfare Organization Management System (KWOMS) Milestone 0-3 REST API contract under /api/v1."
   },
   "servers": [
     {
@@ -13,8 +13,16 @@
   ],
   "components": {
     "securitySchemes": {
-      "cookieAuth": { "type": "apiKey", "in": "cookie", "name": "__Host-kwoms_session" },
-      "csrfHeader": { "type": "apiKey", "in": "header", "name": "x-kwoms-csrf" }
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-kwoms_session"
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-kwoms-csrf"
+      }
     },
     "schemas": {
       "ErrorResponse": {
@@ -351,110 +359,6 @@
         "security": [{ "cookieAuth": [], "csrfHeader": [] }],
         "responses": {
           "201": { "description": "Reconciliation recorded without altering ledger history" }
-        }
-      }
-    },
-    "/membership-applications": {
-      "get": {
-        "summary": "List membership applications for the active administrator",
-        "security": [{ "cookieAuth": [] }],
-        "responses": {
-          "200": { "description": "Membership application list" }
-        }
-      },
-      "post": {
-        "summary": "Submit a public membership application",
-        "responses": {
-          "201": { "description": "Application submitted" },
-          "403": { "description": "Origin rejected" }
-        }
-      }
-    },
-    "/membership-applications/{id}/review": {
-      "post": {
-        "summary": "Approve or reject a submitted membership application",
-        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
-        "responses": {
-          "200": { "description": "Application reviewed" },
-          "409": { "description": "Application already reviewed" }
-        }
-      }
-    },
-    "/members": {
-      "get": {
-        "summary": "List active member profiles for the administrator",
-        "security": [{ "cookieAuth": [] }],
-        "responses": {
-          "200": { "description": "Member profile list" }
-        }
-      }
-    },
-    "/members/{id}/status": {
-      "patch": {
-        "summary": "Update member lifecycle status; inactive/left members stop receiving obligations from the following month",
-        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
-        "responses": {
-          "200": { "description": "Member status updated" },
-          "404": { "description": "Member not found" }
-        }
-      }
-    },
-    "/contributions/settings": {
-      "get": {
-        "summary": "Inspect the effective-dated contribution fund and monthly rate configuration",
-        "security": [{ "cookieAuth": [] }],
-        "responses": {
-          "200": { "description": "Contribution configuration" }
-        }
-      },
-      "patch": {
-        "summary": "Update contribution configuration with fresh action-bound OTP",
-        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
-        "responses": {
-          "200": { "description": "Configuration update recorded" },
-          "403": { "description": "Fresh OTP required" }
-        }
-      }
-    },
-    "/contributions/obligations": {
-      "get": {
-        "summary": "List contribution obligations for the authenticated member or administrator",
-        "security": [{ "cookieAuth": [] }],
-        "responses": {
-          "200": { "description": "Contribution obligation list" }
-        }
-      },
-      "post": {
-        "summary": "Generate one monthly obligation per eligible ACTIVE member",
-        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
-        "responses": {
-          "201": { "description": "Monthly obligations generated" }
-        }
-      }
-    },
-    "/contributions/payments": {
-      "get": {
-        "summary": "List contribution payments for the authenticated member or administrator",
-        "security": [{ "cookieAuth": [] }],
-        "responses": {
-          "200": { "description": "Contribution payment list" }
-        }
-      },
-      "post": {
-        "summary": "Record a CASH, BANK_TRANSFER, or MFS_OFFLINE contribution payment",
-        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
-        "responses": {
-          "201": { "description": "Pending contribution payment recorded" }
-        }
-      }
-    },
-    "/contributions/payments/{id}/verify": {
-      "post": {
-        "summary": "Verify an offline contribution payment and atomically allocate it to obligations",
-        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
-        "responses": {
-          "200": { "description": "Payment verified, ledger posted, and receipt issued" },
-          "403": { "description": "Fresh OTP required for amount above BDT 5,000" }
         }
       }
     }

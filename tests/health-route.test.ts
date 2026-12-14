@@ -15,7 +15,7 @@ describe("GET /api/v1/health", () => {
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.status).toBe("ok");
     expect(body.service).toBe("kwoms");
-    expect(body.milestone).toBe(4);
+    expect(body.milestone).toBe(3);
     expect(body.requestId).toBe("test-req-1234");
     expect(typeof body.envValid).toBe("boolean");
     expect(typeof body.databaseConfigured).toBe("boolean");
