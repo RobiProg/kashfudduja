@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   const payload = {
     status: "ok",
     service: "kwoms",
-    milestone: 2,
+    milestone: 3,
     appEnv: process.env.APP_ENV ?? "development",
     envValid: envCheck.valid,
     databaseConfigured,

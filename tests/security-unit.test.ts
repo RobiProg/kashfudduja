@@ -6,9 +6,12 @@ import {
   generateNumericOtp,
   generateSessionToken,
   hashOtpCode,
+  hashPassword,
   hashSessionToken,
+  normalizeEmailAddress,
   normalizePhoneNumber,
   verifyOtpCodeHash,
+  verifyPasswordHash,
 } from "@/lib/security/crypto";
 import {
   createSignedCsrfToken,
@@ -223,5 +226,17 @@ describe("Milestone 2 security primitives (POL-08, POL-09, POL-12, TECH-03)", ()
     expect(blocked.status).toBe(429);
     const body = (await blocked.json()) as { error: { code: string } };
     expect(body.error.code).toBe("EDGE_RATE_LIMIT_EXCEEDED");
+  });
+
+  it("normalizes email and hashes/verifies passwords using scrypt in constant time (POL-20)", async () => {
+    expect(normalizeEmailAddress("  Admin@Example.ORG ")).toBe("admin@example.org");
+    expect(() => normalizeEmailAddress("not-an-email")).toThrow(/Invalid email/i);
+    await expect(hashPassword("short")).rejects.toThrow(/10 and 128/i);
+
+    const digest = await hashPassword("KwomsStrongPass!2026");
+    expect(digest.startsWith("scrypt$")).toBe(true);
+    expect(await verifyPasswordHash("KwomsStrongPass!2026", digest)).toBe(true);
+    expect(await verifyPasswordHash("WrongPassword!2026", digest)).toBe(false);
+    expect(await verifyPasswordHash("KwomsStrongPass!2026", "malformed")).toBe(false);
   });
 });

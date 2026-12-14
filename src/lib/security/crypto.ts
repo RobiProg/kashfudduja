@@ -1,6 +1,91 @@
 import "server-only";
 
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  scrypt,
+  timingSafeEqual,
+} from "node:crypto";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 64;
+
+/**
+ * Normalizes an email address into trimmed lowercase form (`POL-20`).
+ */
+export function normalizeEmailAddress(rawEmail: string): string {
+  const normalized = rawEmail.trim().toLowerCase();
+  if (!normalized || normalized.length > 254 || !EMAIL_PATTERN.test(normalized)) {
+    throw new Error("Invalid email address format");
+  }
+  return normalized;
+}
+
+function deriveScryptKey(
+  password: string,
+  saltHex: string,
+  n: number,
+  r: number,
+  p: number,
+  keyLen: number,
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, Buffer.from(saltHex, "hex"), keyLen, { N: n, r, p }, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve(derivedKey);
+      }
+    });
+  });
+}
+
+/**
+ * Hashes a user password with per-password random 16-byte salt and `scrypt` (`POL-20`).
+ */
+export async function hashPassword(password: string): Promise<string> {
+  if (password.length < 10 || password.length > 128) {
+    throw new Error("Password must be between 10 and 128 characters");
+  }
+  const saltHex = randomBytes(16).toString("hex");
+  const key = await deriveScryptKey(password, saltHex, SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_KEYLEN);
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${saltHex}$${key.toString("hex")}`;
+}
+
+/**
+ * Verifies a candidate password against a stored `scrypt` digest in constant time (`POL-20`).
+ */
+export async function verifyPasswordHash(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") {
+    return false;
+  }
+
+  const n = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  const saltHex = parts[4];
+  const expectedHex = parts[5];
+
+  if (
+    !Number.isInteger(n) ||
+    !Number.isInteger(r) ||
+    !Number.isInteger(p) ||
+    !saltHex ||
+    !expectedHex
+  ) {
+    return false;
+  }
+
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  const derivedBuf = await deriveScryptKey(password, saltHex, n, r, p, expectedBuf.length);
+  return derivedBuf.length === expectedBuf.length && timingSafeEqual(derivedBuf, expectedBuf);
+}
 
 /**
  * Normalizes a Bangladesh or E.164 phone number into canonical `+8801XXXXXXXXX` / `+<digits>` form.

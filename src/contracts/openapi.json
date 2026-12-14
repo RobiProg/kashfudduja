@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "KWOMS REST API",
-    "version": "0.2.0",
-    "description": "Kashfudduja Welfare Organization Management System (KWOMS) Milestone 0-2 REST API contract under /api/v1."
+    "version": "0.3.0",
+    "description": "Kashfudduja Welfare Organization Management System (KWOMS) Milestone 0-3 REST API contract under /api/v1."
   },
   "servers": [
     {
@@ -48,6 +48,35 @@
         "summary": "Service and environment readiness check",
         "responses": {
           "200": { "description": "Health payload without secrets" }
+        }
+      }
+    },
+    "/auth/login/password": {
+      "post": {
+        "summary": "Sign in with normalized email and password (POL-20), issuing HTTP-only session and CSRF cookies",
+        "responses": {
+          "200": { "description": "Authenticated session and CSRF token issued" },
+          "401": { "description": "Invalid credentials (non-enumerating)" },
+          "429": { "description": "IP or email rate limit exceeded" }
+        }
+      }
+    },
+    "/auth/password/verify-action": {
+      "post": {
+        "summary": "Fresh password re-authentication for sensitive actions (POL-10, POL-20)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Single-use action-bound challengeId issued" },
+          "401": { "description": "Invalid current password" }
+        }
+      }
+    },
+    "/auth/password/change": {
+      "post": {
+        "summary": "Set initial password or change existing password for the authenticated user",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Password updated and audited" }
         }
       }
     },
@@ -180,6 +209,156 @@
         "responses": {
           "200": { "description": "Settings updated and history recorded" },
           "403": { "description": "Fresh OTP or admin role required" }
+        }
+      }
+    },
+    "/funds": {
+      "get": {
+        "summary": "List permanent funds with ledger-derived balances (MEMBER or ADMIN)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Permanent funds and authoritative ledger balances" }
+        }
+      },
+      "post": {
+        "summary": "Create an additional permanent fund (active ADMIN only)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Fund created" },
+          "409": { "description": "Fund code or name already exists" }
+        }
+      }
+    },
+    "/funds/{id}/status": {
+      "patch": {
+        "summary": "Update permanent fund status (ACTIVE, INACTIVE, ARCHIVED) without deleting history",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Fund status updated" }
+        }
+      }
+    },
+    "/opening-balances": {
+      "post": {
+        "summary": "Record documented one-time opening balance for a fund (requires OPENING_BALANCE_CREATE fresh OTP)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Opening balance recorded" },
+          "409": { "description": "Opening balance already exists for fund" }
+        }
+      }
+    },
+    "/campaigns": {
+      "get": {
+        "summary": "List campaigns with ledger-derived summaries (DRAFT excluded from public/member responses)",
+        "responses": {
+          "200": { "description": "Campaign summaries" }
+        }
+      },
+      "post": {
+        "summary": "Create temporary campaign linked to one ACTIVE permanent fund (active ADMIN only)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Campaign created" }
+        }
+      }
+    },
+    "/campaigns/{id}/status": {
+      "patch": {
+        "summary": "Transition campaign lifecycle status (DRAFT -> ACTIVE -> COMPLETED -> ARCHIVED)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Campaign status updated" },
+          "409": { "description": "Invalid lifecycle transition" }
+        }
+      }
+    },
+    "/fund-transfers": {
+      "get": {
+        "summary": "List inter-fund transfers (MEMBER or ADMIN)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Fund transfer list" }
+        }
+      },
+      "post": {
+        "summary": "Execute atomic non-Zakat fund transfer (requires FUND_TRANSFER_EXECUTE fresh OTP)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Transfer posted atomically to ledger" },
+          "422": { "description": "Zakat transfer prohibited or insufficient balance" }
+        }
+      }
+    },
+    "/expenses": {
+      "get": {
+        "summary": "List expenses (member view shows CONFIRMED only and redacts private files & beneficiary identity)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Expenses list" }
+        }
+      },
+      "post": {
+        "summary": "Record PENDING or CONFIRMED expense enforcing BDT 5,000, POL-05 evidence, and POL-06 anti-splitting",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Expense recorded" },
+          "422": {
+            "description": "Committee approval, POL-06 anti-splitting, or balance rejection"
+          }
+        }
+      }
+    },
+    "/expenses/{id}/confirm": {
+      "post": {
+        "summary": "Confirm a PENDING expense and post its EXPENSE ledger debit atomically",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Expense confirmed and posted to ledger" }
+        }
+      }
+    },
+    "/expenses/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a PENDING expense (confirmed expenses require LedgerAdjustment reversal)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Pending expense cancelled" },
+          "409": { "description": "Expense is not PENDING" }
+        }
+      }
+    },
+    "/ledger": {
+      "get": {
+        "summary": "List authoritative ledger transactions and entries (privacy-filtered for MEMBER)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Cursor-paginated ledger transactions" }
+        }
+      }
+    },
+    "/ledger/adjustments": {
+      "post": {
+        "summary": "Record formal LedgerAdjustment or reversal (AUD-01 reason, LEDGER_ADJUSTMENT_CREATE fresh OTP)",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Adjustment posted atomically to ledger" }
+        }
+      }
+    },
+    "/reconciliations": {
+      "get": {
+        "summary": "List manual bank/channel reconciliations (active ADMIN only)",
+        "security": [{ "cookieAuth": [] }],
+        "responses": {
+          "200": { "description": "Reconciliation records" }
+        }
+      },
+      "post": {
+        "summary": "Record manual reconciliation comparing statement balance vs derived system balance",
+        "security": [{ "cookieAuth": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Reconciliation recorded without altering ledger history" }
         }
       }
     }

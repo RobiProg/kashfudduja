@@ -8,7 +8,8 @@ function collectApiV1RoutePaths(dir: string, prefix = ""): string[] {
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      paths.push(...collectApiV1RoutePaths(fullPath, `${prefix}/${entry.name}`));
+      const normalizedSegment = entry.name.replace(/^\[(.+)\]$/, "{$1}");
+      paths.push(...collectApiV1RoutePaths(fullPath, `${prefix}/${normalizedSegment}`));
     } else if (entry.isFile() && entry.name === "route.ts") {
       paths.push(prefix || "/");
     }

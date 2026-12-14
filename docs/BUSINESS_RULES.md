@@ -27,7 +27,7 @@ These are the established project rules carried forward into the revised technic
 - Verified online donations receive automatic receipts; verified offline donations receive admin-generated receipts.
 - Verified contribution payments also receive receipts.
 - Receipt history is `1..many` per donation or contribution payment (`ACTIVE | SUPERSEDED | CANCELLED`), with at most one `ACTIVE` receipt per source and a linear replacement chain (`POL-14A`, approved 2026-12-06; `POL-14B` approved 2026-12-13: format `KWOMS-YYYY-NNNNNN` with `SUPERSEDED`/`CANCELLED` replacement wording).
-- Non-member donor receipt lookup uses expiring, revocable signed links + SMS OTP verification (`POL-15`, approved 2026-12-13); optional `email` fields on applications/members/donors are contact metadata only, never an auth, receipt, or notification channel in V1.
+- Non-member donor receipt lookup uses expiring, revocable signed links + SMS OTP verification (`POL-15`, approved 2026-12-13); donor receipts and reminder notifications remain SMS/in-app only in V1 (`C-17`), while user login and fresh sensitive-action re-authentication support both Phone + SMS OTP and Email + Password (`POL-20`, approved 2026-12-13).
 
 ## Refunds
 - Committee approval occurs outside the system; admin records decision, date and evidence/reference.
@@ -58,7 +58,7 @@ These are the established project rules carried forward into the revised technic
 - Members see other members' name and membership ID only.
 - Member-visible financial information must redact anonymous donor identity, beneficiary data and private evidence.
 - Exactly one active administrator in V1. No committee user accounts. Standard handover requires outgoing `ACTIVE` `ADMIN` + incoming nominee who is an existing `ACTIVE` `MEMBER` accepting via their own session and `ADMIN_HANDOVER` OTP (`C-15`, approved 2026-12-13).
-- Fresh OTP is required for configured sensitive admin actions.
+- Fresh OTP or fresh Password re-verification (`POL-10`, `POL-20`) is required for configured sensitive admin actions.
 - Audit sensitive financial, membership, security, publication, configuration and audit-access events. Never log OTPs, secrets or unnecessary personal data.
 - Ordinary application flows cannot edit/delete audit history.
 

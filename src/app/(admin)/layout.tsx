@@ -20,6 +20,7 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
       areaLabel={`Administrator Console • ${session.user.fullName}`}
       navItems={[
         { href: "/admin", label: "Security & Audit" },
+        { href: "/admin/finance", label: "Funds & Ledger" },
         { href: "/member", label: "Member View" },
       ]}
       rightSlot={<LogoutButton csrfToken={session.csrfToken} />}

@@ -57,7 +57,7 @@ export default function PublicLandingPage() {
             href="/login"
             className="inline-flex items-center rounded-lg bg-[var(--kwoms-primary)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--kwoms-primary-hover)]"
           >
-            Sign in with Phone OTP
+            Sign in
           </Link>
           <Link
             href="/member"

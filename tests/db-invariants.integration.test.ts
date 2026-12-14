@@ -48,6 +48,11 @@ async function withRollbackTx(fn: (tx: Prisma.TransactionClient) => Promise<void
   try {
     await prisma.$transaction(
       async (tx) => {
+        // Isolate test tx from any pre-bootstrapped non-prod ADMIN while rolling back everything at end
+        await tx.user.updateMany({
+          where: { role: "ADMIN", status: "ACTIVE" },
+          data: { status: "INACTIVE" },
+        });
         await fn(tx);
         await tx.$executeRawUnsafe("SET CONSTRAINTS ALL IMMEDIATE");
         throw new RollbackTestSentinel();
@@ -193,7 +198,7 @@ describe.skipIf(!liveDbReady)(
         ORDER BY t.tgname
       `;
       const triggerNames = triggers.map((t) => t.tgname);
-      expect(triggerNames).toHaveLength(33);
+      expect(triggerNames).toHaveLength(34);
       for (const expectedTrigger of [
         "trg_audit_logs_immutable",
         "trg_ledger_transactions_immutable",
@@ -212,6 +217,7 @@ describe.skipIf(!liveDbReady)(
         "trg_contribution_allocations_before_insert",
         "trg_contribution_allocations_caps",
         "trg_ledger_adjustments_payment_reversal",
+        "trg_expenses_pol06_anti_splitting",
       ]) {
         expect(triggerNames).toContain(expectedTrigger);
       }
@@ -223,7 +229,7 @@ describe.skipIf(!liveDbReady)(
         FROM _prisma_migrations
         ORDER BY migration_name
       `;
-      expect(migrations).toHaveLength(11);
+      expect(migrations).toHaveLength(13);
       for (const mig of migrations) {
         expect(mig.finished_at).not.toBeNull();
         expect(mig.rolled_back_at).toBeNull();
@@ -477,6 +483,63 @@ describe.skipIf(!liveDbReady)(
           /chk_expenses_amount_and_rules/i,
         );
 
+        // C-01 patch: GATEWAY_FEE negative-balance override CANNOT bypass committee ref/evidence
+        await expectSavepointFailure(
+          tx,
+          "sp_c01_gateway_fee_override_bypass",
+          () =>
+            tx.expense.create({
+              data: {
+                fundId: regularFund.id,
+                category: "GATEWAY_FEE",
+                description: "Gateway fee negative override without committee ref",
+                expenseDate: new Date("2026-12-06"),
+                amount: "100.00",
+                status: "CONFIRMED",
+                requiresCommitteeApproval: true,
+                isNegativeBalanceOverride: true,
+                negativeOverrideReason: "Settlement deficit",
+                recordedByUserId: admin.id,
+              },
+            }),
+          /chk_expenses_amount_and_rules/i,
+        );
+
+        // POL-06: 7-day Asia/Dhaka fund-level anti-splitting trigger (blocks >5,000 across OPERATIONAL+OTHER)
+        await expectSavepointFailure(
+          tx,
+          "sp_pol06_anti_splitting",
+          async () => {
+            // routineExpense (2500.00 OPERATIONAL on 2026-12-06) + 2000.00 OTHER on 2026-12-09 = 4500.00 (ok)
+            await tx.expense.create({
+              data: {
+                fundId: regularFund.id,
+                category: "OTHER",
+                description: "Second expense within 7-day window",
+                expenseDate: new Date("2026-12-09"),
+                amount: "2000.00",
+                status: "PENDING",
+                requiresCommitteeApproval: false,
+                recordedByUserId: admin.id,
+              },
+            });
+            // Adding 1000.00 on 2026-12-10 pushes 2026-12-06..2026-12-12 window to 5500.00 > 5000.00
+            await tx.expense.create({
+              data: {
+                fundId: regularFund.id,
+                category: "OPERATIONAL",
+                description: "Split expense breaching POL-06",
+                expenseDate: new Date("2026-12-10"),
+                amount: "1000.00",
+                status: "PENDING",
+                requiresCommitteeApproval: false,
+                recordedByUserId: admin.id,
+              },
+            });
+          },
+          /POL-06 anti-splitting violation/i,
+        );
+
         // POL-04: AssistanceRecord cannot point to an OPERATIONAL expense
         await expectSavepointFailure(
           tx,
@@ -663,6 +726,26 @@ describe.skipIf(!liveDbReady)(
           },
         });
         expect(zakatDonation.isZakat).toBe(true);
+
+        // C-04 patch: Non-Zakat donation targeting Zakat Fund fails
+        await expectSavepointFailure(
+          tx,
+          "sp_c04_non_zakat_into_zakat_fund",
+          () =>
+            tx.donation.create({
+              data: {
+                donorId: donor.id,
+                fundId: zakatFund.id,
+                amount: "300.00",
+                isZakat: false,
+                method: "CASH",
+                status: "VERIFIED",
+                verifiedByUserId: admin.id,
+                verifiedAt: new Date(),
+              },
+            }),
+          /Non-Zakat donations cannot target Zakat Fund/i,
+        );
 
         // Zakat fund cannot participate in transfers (BR-44)
         await expectSavepointFailure(

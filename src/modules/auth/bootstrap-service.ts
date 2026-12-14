@@ -2,12 +2,14 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma";
 import { AppHttpError } from "@/lib/http/responses";
-import { normalizePhoneNumber } from "@/lib/security/crypto";
+import { hashPassword, normalizeEmailAddress, normalizePhoneNumber } from "@/lib/security/crypto";
 import { recordAuditEvent } from "@/modules/audit/audit-service";
 
 export interface BootstrapInitialAdminInput {
   fullName: string;
   phone: string;
+  email?: string;
+  password?: string;
   requestId?: string;
 }
 
@@ -41,6 +43,34 @@ export async function bootstrapInitialAdmin(
     );
   }
 
+  let normalizedEmail: string | undefined;
+  if (input.email?.trim()) {
+    try {
+      normalizedEmail = normalizeEmailAddress(input.email);
+    } catch {
+      throw new AppHttpError(
+        400,
+        "VALIDATION_ERROR",
+        "INITIAL_ADMIN_EMAIL must be a valid email address",
+      );
+    }
+  }
+
+  let initialPasswordHash: string | undefined;
+  if (input.password) {
+    try {
+      initialPasswordHash = await hashPassword(input.password);
+    } catch (err) {
+      throw new AppHttpError(
+        400,
+        "VALIDATION_ERROR",
+        err instanceof Error ? err.message : "Invalid INITIAL_ADMIN_PASSWORD",
+      );
+    }
+  }
+
+  const now = new Date();
+
   return prisma.$transaction(async (tx) => {
     const existingActiveAdmin = await tx.user.findFirst({
       where: {
@@ -51,11 +81,27 @@ export async function bootstrapInitialAdmin(
         id: true,
         fullName: true,
         phone: true,
+        email: true,
+        passwordHash: true,
       },
     });
 
     if (existingActiveAdmin) {
       if (existingActiveAdmin.phone === normalizedPhone) {
+        if (
+          (normalizedEmail && existingActiveAdmin.email !== normalizedEmail) ||
+          (initialPasswordHash && !existingActiveAdmin.passwordHash)
+        ) {
+          await tx.user.update({
+            where: { id: existingActiveAdmin.id },
+            data: {
+              ...(normalizedEmail ? { email: normalizedEmail } : {}),
+              ...(initialPasswordHash
+                ? { passwordHash: initialPasswordHash, passwordUpdatedAt: now }
+                : {}),
+            },
+          });
+        }
         return {
           created: false,
           adminId: existingActiveAdmin.id,
@@ -86,6 +132,10 @@ export async function bootstrapInitialAdmin(
       data: {
         fullName,
         phone: normalizedPhone,
+        ...(normalizedEmail ? { email: normalizedEmail } : {}),
+        ...(initialPasswordHash
+          ? { passwordHash: initialPasswordHash, passwordUpdatedAt: now }
+          : {}),
         role: "ADMIN",
         status: "ACTIVE",
       },

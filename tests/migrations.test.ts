@@ -16,14 +16,16 @@ const expectedMigrationDirs = [
   "20261206000009_09_cms_and_notifications",
   "20261206000010_10_indexes_checks_and_triggers",
   "20261207000011_11_milestone2_rate_limits_and_action_otp",
+  "20261213000012_12_milestone3_sql_fixes_and_anti_splitting",
+  "20261213000013_13_email_password_auth",
 ];
 
 function readMigration(dirName: string): string {
   return readFileSync(path.join(migrationsDir, dirName, "migration.sql"), "utf8");
 }
 
-describe("KWOMS SQL migrations offline verification (Migrations 01-11)", () => {
-  it("contains migration_lock.toml for postgresql and all 11 ordered migration directories", () => {
+describe("KWOMS SQL migrations offline verification (Migrations 01-13)", () => {
+  it("contains migration_lock.toml for postgresql and all 13 ordered migration directories", () => {
     const lockContent = readFileSync(path.join(migrationsDir, "migration_lock.toml"), "utf8");
     expect(lockContent).toContain('provider = "postgresql"');
 
@@ -70,7 +72,7 @@ describe("KWOMS SQL migrations offline verification (Migrations 01-11)", () => {
     );
   });
 
-  it("excludes all deferred M5/M6 tables and enums across Migrations 01-11", () => {
+  it("excludes all deferred M5/M6 tables and enums across Migrations 01-12", () => {
     const allSql = expectedMigrationDirs.map(readMigration).join("\n");
     for (const deferred of [
       "donor_access_tokens",
@@ -135,5 +137,17 @@ describe("KWOMS SQL migrations offline verification (Migrations 01-11)", () => {
 
     // POL-05: committee-approved expenses require approval_evidence_file_id IS NOT NULL
     expect(m10).toContain('"approval_evidence_file_id" IS NOT NULL');
+
+    // Milestone 3 Migration 12: C-01, C-04, POL-06, AUD-01
+    const m12 = readMigration(expectedMigrationDirs[11]!);
+    expect(m12).toContain("chk_expenses_amount_and_rules");
+    expect(m12).toContain("kwoms_validate_donation_fund_campaign");
+    expect(m12).toContain("trg_expenses_pol06_anti_splitting");
+    expect(m12).toContain("chk_ledger_adjustments_reason_non_empty");
+
+    // Migration 13: POL-20 Email + Password Auth
+    const m13 = readMigration(expectedMigrationDirs[12]!);
+    expect(m13).toContain("uq_users_email_lower");
+    expect(m13).toContain("chk_users_password_hash_pair");
   });
 });

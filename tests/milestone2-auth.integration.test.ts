@@ -6,10 +6,13 @@ import { GET as handoverPendingGet } from "@/app/api/v1/admin/handover/pending/r
 import { POST as handoverPost } from "@/app/api/v1/admin/handover/route";
 import { POST as rateLimitCleanupPost } from "@/app/api/v1/admin/maintenance/rate-limits/route";
 import { POST as recoveryPost } from "@/app/api/v1/admin/recovery/route";
+import { POST as passwordLoginPost } from "@/app/api/v1/auth/login/password/route";
 import { POST as logoutPost } from "@/app/api/v1/auth/logout/route";
 import { GET as authMeGet } from "@/app/api/v1/auth/me/route";
 import { POST as otpRequestPost } from "@/app/api/v1/auth/otp/request/route";
 import { POST as otpVerifyPost } from "@/app/api/v1/auth/otp/verify/route";
+import { POST as passwordChangePost } from "@/app/api/v1/auth/password/change/route";
+import { POST as passwordVerifyActionPost } from "@/app/api/v1/auth/password/verify-action/route";
 import { POST as auditExportPost } from "@/app/api/v1/audit-logs/export/route";
 import { GET as auditListGet } from "@/app/api/v1/audit-logs/route";
 import { GET as settingsGet, PATCH as settingsPatch } from "@/app/api/v1/settings/route";
@@ -102,6 +105,11 @@ async function withRolledBackRouteContext(
   try {
     await realPrisma.$transaction(
       async (tx) => {
+        // Isolate test tx from any pre-bootstrapped non-prod ADMIN while rolling back everything at end
+        await tx.user.updateMany({
+          where: { role: "ADMIN", status: "ACTIVE" },
+          data: { status: "INACTIVE" },
+        });
         const txClient = createSavepointTxProxy(tx);
         spy.mockReturnValue(txClient);
         await fn(tx, txClient);
@@ -949,6 +957,123 @@ describe.skipIf(!liveDbReady)(
         expect(cleanupRes.status).toBe(200);
         const cleanupBody = (await cleanupRes.json()) as { deletedCount: number };
         expect(cleanupBody.deletedCount).toBeGreaterThanOrEqual(1);
+      });
+    }, 30_000);
+
+    it("supports Email + Password login, single-use fresh password re-auth, and password change (POL-20)", async () => {
+      await withRolledBackRouteContext(async (_tx, txClient) => {
+        await bootstrapInitialAdmin(txClient, {
+          fullName: "Md Robi",
+          phone: "+8801711000041",
+          email: "admin-pol20@kwoms.local",
+          password: "InitialPassword!2026",
+        });
+
+        // Wrong password rejected (401)
+        const badLogin = await passwordLoginPost(
+          new NextRequest("http://localhost:3000/api/v1/auth/login/password", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              "x-forwarded-for": "203.0.113.41",
+            },
+            body: JSON.stringify({
+              email: "ADMIN-POL20@kwoms.local",
+              password: "WrongPassword!2026",
+            }),
+          }),
+        );
+        expect(badLogin.status).toBe(401);
+
+        // Valid login issues HTTP-only session + CSRF cookies
+        const okLogin = await passwordLoginPost(
+          new NextRequest("http://localhost:3000/api/v1/auth/login/password", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              "x-forwarded-for": "203.0.113.41",
+            },
+            body: JSON.stringify({
+              email: "ADMIN-POL20@kwoms.local",
+              password: "InitialPassword!2026",
+            }),
+          }),
+        );
+        expect(okLogin.status).toBe(200);
+        const setCookies = okLogin.headers.getSetCookie();
+        const sessionCookie = extractCookieValue(setCookies, "kwoms_dev_session")!;
+        const csrfCookie = extractCookieValue(setCookies, "kwoms_dev_csrf")!;
+        const cookieHeader = `kwoms_dev_session=${sessionCookie}; kwoms_dev_csrf=${csrfCookie}`;
+
+        // Fresh password re-auth issues single-use AUDIT_LOG_EXPORT challenge
+        const reauthRes = await passwordVerifyActionPost(
+          new NextRequest("http://localhost:3000/api/v1/auth/password/verify-action", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              cookie: cookieHeader,
+              [CSRF_HEADER_NAME]: csrfCookie,
+              "x-forwarded-for": "203.0.113.41",
+            },
+            body: JSON.stringify({
+              password: "InitialPassword!2026",
+              sensitiveAction: "AUDIT_LOG_EXPORT",
+            }),
+          }),
+        );
+        expect(reauthRes.status).toBe(200);
+        const reauthBody = (await reauthRes.json()) as { challengeId: string };
+
+        const exportRes = await auditExportPost(
+          new NextRequest("http://localhost:3000/api/v1/audit-logs/export", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              cookie: cookieHeader,
+              [CSRF_HEADER_NAME]: csrfCookie,
+            },
+            body: JSON.stringify({ challengeId: reauthBody.challengeId }),
+          }),
+        );
+        expect(exportRes.status).toBe(200);
+
+        // Password change requires currentPassword and rotates digest
+        const changeRes = await passwordChangePost(
+          new NextRequest("http://localhost:3000/api/v1/auth/password/change", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              cookie: cookieHeader,
+              [CSRF_HEADER_NAME]: csrfCookie,
+            },
+            body: JSON.stringify({
+              currentPassword: "InitialPassword!2026",
+              newPassword: "RotatedPassword!2026",
+            }),
+          }),
+        );
+        expect(changeRes.status).toBe(200);
+
+        const reloginRes = await passwordLoginPost(
+          new NextRequest("http://localhost:3000/api/v1/auth/login/password", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: "http://localhost:3000",
+              "x-forwarded-for": "203.0.113.41",
+            },
+            body: JSON.stringify({
+              email: "admin-pol20@kwoms.local",
+              password: "RotatedPassword!2026",
+            }),
+          }),
+        );
+        expect(reloginRes.status).toBe(200);
       });
     }, 30_000);
   },
