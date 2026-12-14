@@ -11,13 +11,13 @@ const CAPABILITY_ROADMAP = [
     title: "Funds, Ledger & Expenses",
     summary:
       "Permanent funds, temporary campaigns, opening balances, non-Zakat transfers, BDT 5,000 threshold, and fund-level anti-splitting controls.",
-    status: "Completed (Milestone 3)",
+    status: "Next (Milestone 3)",
   },
   {
     title: "Membership & Monthly Contributions",
     summary:
       "Membership applications, approval-month obligations, partial/advance payments, and reserved-target advance credit.",
-    status: "Active (Milestone 4)",
+    status: "Planned (Milestone 4)",
   },
   {
     title: "Donations, Beneficiaries & Reporting",
@@ -35,7 +35,7 @@ export default function PublicLandingPage() {
         className="rounded-xl border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] p-6 shadow-xs sm:p-8"
       >
         <div className="inline-flex items-center gap-2 rounded-full bg-[var(--kwoms-primary-soft)] px-3 py-1 text-xs font-medium text-[var(--kwoms-primary)]">
-          Milestone 4 • Memberships &amp; Contributions
+          Milestone 2 • Authentication, Sessions &amp; Audit Foundation
         </div>
 
         <h1
@@ -48,9 +48,8 @@ export default function PublicLandingPage() {
         <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--kwoms-text-muted)] sm:text-base">
           KWOMS is built as a Next.js App Router modular monolith on Vercel and Neon PostgreSQL.
           Phone OTP authentication, HTTP-only cookie sessions, action-bound fresh-OTP authorization,
-          immutable audit logging, financial ledger controls, membership applications, and monthly
-          contribution allocation are active; online payments and donation workflows follow in later
-          milestones.
+          and immutable administrator audit logging are active; financial ledger and donation
+          workflows follow in Milestones 3–6.
         </p>
 
         <div className="mt-6 flex flex-wrap gap-3">
@@ -71,12 +70,6 @@ export default function PublicLandingPage() {
             className="inline-flex items-center rounded-lg border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] px-4 py-2 text-sm font-medium text-[var(--kwoms-text)] transition-colors hover:bg-[var(--kwoms-bg)]"
           >
             Admin Console
-          </Link>
-          <Link
-            href="/membership/apply"
-            className="inline-flex items-center rounded-lg border border-[var(--kwoms-border)] bg-[var(--kwoms-surface)] px-4 py-2 text-sm font-medium text-[var(--kwoms-text)] transition-colors hover:bg-[var(--kwoms-bg)]"
-          >
-            Apply for Membership
           </Link>
         </div>
       </section>

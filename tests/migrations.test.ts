@@ -18,7 +18,6 @@ const expectedMigrationDirs = [
   "20261207000011_11_milestone2_rate_limits_and_action_otp",
   "20261213000012_12_milestone3_sql_fixes_and_anti_splitting",
   "20261213000013_13_email_password_auth",
-  "20261215000014_14_contribution_credit_multi_source",
 ];
 
 function readMigration(dirName: string): string {
@@ -150,9 +149,5 @@ describe("KWOMS SQL migrations offline verification (Migrations 01-13)", () => {
     const m13 = readMigration(expectedMigrationDirs[12]!);
     expect(m13).toContain("uq_users_email_lower");
     expect(m13).toContain("chk_users_password_hash_pair");
-
-    const m14 = readMigration(expectedMigrationDirs[13]!);
-    expect(m14).toContain('DROP INDEX "contribution_credits_source_payment_id_key"');
-    expect(m14).toContain('CREATE INDEX "contribution_credits_member_id_source_payment_id_idx"');
   });
 });
