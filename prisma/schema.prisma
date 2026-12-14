@@ -699,7 +699,7 @@ model ContributionPayment {
   verifiedByUser       User?                       @relation("ContributionVerifiedBy", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
   targets              ContributionPaymentTarget[]
   allocations          ContributionAllocation[]
-  advanceCredit        ContributionCredit?
+  advanceCredits       ContributionCredit[]
   paymentAttempts      PaymentAttempt[]
   receipts             Receipt[]
   gatewayFeeExpenses   Expense[]                   @relation("ExpenseSourceContributionPayment")
@@ -758,7 +758,7 @@ model ContributionAllocation {
 model ContributionCredit {
   id              String    @id @default(uuid()) @db.Uuid
   memberId        String    @map("member_id") @db.Uuid
-  sourcePaymentId String    @unique @map("source_payment_id") @db.Uuid
+  sourcePaymentId String    @map("source_payment_id") @db.Uuid
   originalAmount  Decimal   @map("original_amount") @db.Decimal(14, 2)
   remainingAmount Decimal   @map("remaining_amount") @db.Decimal(14, 2)
   isReversed      Boolean   @default(false) @map("is_reversed")
@@ -772,7 +772,7 @@ model ContributionCredit {
   allocations   ContributionCreditAllocation[]
 
   @@unique([memberId, id])
-  @@unique([memberId, sourcePaymentId])
+  @@index([memberId, sourcePaymentId])
   @@index([memberId, remainingAmount])
   @@map("contribution_credits")
 }

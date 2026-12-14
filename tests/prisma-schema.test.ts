@@ -101,7 +101,9 @@ describe("KWOMS Prisma schema offline validation (Milestone 1 + Milestone 2)", (
 
     const creditBlock = getModelBlock("ContributionCredit");
     expect(creditBlock).toContain("@@unique([memberId, id])");
-    expect(creditBlock).toContain("@@unique([memberId, sourcePaymentId])");
+    expect(creditBlock).toContain("@@index([memberId, sourcePaymentId])");
+    expect(creditBlock).not.toContain("@@unique([memberId, sourcePaymentId])");
+    expect(creditBlock).not.toContain("sourcePaymentId String @unique");
     expect(creditBlock).toContain(
       "fields: [memberId, sourcePaymentId], references: [memberId, id], onDelete: Restrict",
     );
