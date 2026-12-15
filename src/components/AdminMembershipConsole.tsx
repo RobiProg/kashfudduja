@@ -3,12 +3,19 @@
 import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 
+type ApplicationStatusFilter = "SUBMITTED" | "APPROVED" | "REJECTED" | "ALL";
+
 interface ApplicationItem {
   id: string;
   applicantName: string;
   phone: string;
   email: string | null;
+  address: string | null;
+  occupation: string | null;
+  notes: string | null;
   status: string;
+  reviewNotes: string | null;
+  reviewedAt: string | null;
   createdAt: string;
 }
 
@@ -40,8 +47,106 @@ interface AdminMembershipConsoleProps {
   csrfToken: string;
 }
 
+interface MembershipConsoleSnapshot {
+  applications: ApplicationItem[];
+  members: MemberItem[];
+  payments: PaymentItem[];
+  funds: FundItem[];
+  configured: boolean;
+  configFundId?: string;
+  monthlyRate?: string;
+  errors: string[];
+}
+
+async function readApiError(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  return body.error?.message || fallback;
+}
+
+async function fetchMembershipConsoleSnapshot(
+  applicationFilter: ApplicationStatusFilter,
+): Promise<MembershipConsoleSnapshot> {
+  const appQuery =
+    applicationFilter === "ALL"
+      ? "/api/v1/membership-applications"
+      : `/api/v1/membership-applications?status=${encodeURIComponent(applicationFilter)}`;
+
+  const [appRes, memberRes, paymentRes, fundRes, configRes] = await Promise.all([
+    fetch(appQuery, { credentials: "same-origin" }),
+    fetch("/api/v1/members", { credentials: "same-origin" }),
+    fetch("/api/v1/contributions/payments", { credentials: "same-origin" }),
+    fetch("/api/v1/funds?includeInactive=1", { credentials: "same-origin" }),
+    fetch("/api/v1/contributions/settings", { credentials: "same-origin" }),
+  ]);
+
+  const errors: string[] = [];
+  let applications: ApplicationItem[] = [];
+  let members: MemberItem[] = [];
+  let payments: PaymentItem[] = [];
+  let funds: FundItem[] = [];
+  let configured = false;
+  let configFundId: string | undefined;
+  let monthlyRate: string | undefined;
+
+  if (appRes.ok) {
+    const body = (await appRes.json()) as { items?: ApplicationItem[] };
+    applications = body.items ?? [];
+  } else {
+    errors.push(await readApiError(appRes, "Unable to load membership applications"));
+  }
+
+  if (memberRes.ok) {
+    const body = (await memberRes.json()) as { items?: MemberItem[] };
+    members = body.items ?? [];
+  } else {
+    errors.push(await readApiError(memberRes, "Unable to load members"));
+  }
+
+  if (paymentRes.ok) {
+    const body = (await paymentRes.json()) as { items?: PaymentItem[] };
+    payments = body.items ?? [];
+  } else {
+    errors.push(await readApiError(paymentRes, "Unable to load contribution payments"));
+  }
+
+  if (fundRes.ok) {
+    const body = (await fundRes.json()) as { items?: FundItem[] };
+    funds = body.items ?? [];
+  } else {
+    errors.push(await readApiError(fundRes, "Unable to load funds"));
+  }
+
+  if (configRes.ok) {
+    const body = (await configRes.json()) as {
+      configured?: boolean;
+      value?: { designatedFundId?: string; monthlyRate?: string };
+    };
+    configured = Boolean(body.configured);
+    if (body.value) {
+      configFundId = body.value.designatedFundId ?? "";
+      monthlyRate = body.value.monthlyRate ?? "";
+    }
+  } else {
+    errors.push(await readApiError(configRes, "Unable to load contribution settings"));
+  }
+
+  return {
+    applications,
+    members,
+    payments,
+    funds,
+    configured,
+    configFundId,
+    monthlyRate,
+    errors,
+  };
+}
+
 export function AdminMembershipConsole({ csrfToken }: AdminMembershipConsoleProps) {
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [applicationFilter, setApplicationFilter] = useState<ApplicationStatusFilter>("SUBMITTED");
+  const [reviewNotesById, setReviewNotesById] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [payments, setPayments] = useState<PaymentItem[]>([]);
   const [funds, setFunds] = useState<FundItem[]>([]);
@@ -69,88 +174,55 @@ export function AdminMembershipConsole({ csrfToken }: AdminMembershipConsoleProp
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function refreshAll() {
-    const [appRes, memberRes, paymentRes, fundRes, configRes] = await Promise.all([
-      fetch("/api/v1/membership-applications", { credentials: "same-origin" }),
-      fetch("/api/v1/members", { credentials: "same-origin" }),
-      fetch("/api/v1/contributions/payments", { credentials: "same-origin" }),
-      fetch("/api/v1/funds?includeInactive=1", { credentials: "same-origin" }),
-      fetch("/api/v1/contributions/settings", { credentials: "same-origin" }),
-    ]);
-    if (appRes.ok) {
-      const body = (await appRes.json()) as { items?: ApplicationItem[] };
-      setApplications(body.items ?? []);
+  function applySnapshot(snapshot: MembershipConsoleSnapshot) {
+    setApplications(snapshot.applications);
+    setMembers(snapshot.members);
+    setPayments(snapshot.payments);
+    setFunds(snapshot.funds);
+    setConfigured(snapshot.configured);
+    if (snapshot.configFundId !== undefined) {
+      setConfigFundId(snapshot.configFundId);
     }
-    if (memberRes.ok) {
-      const body = (await memberRes.json()) as { items?: MemberItem[] };
-      setMembers(body.items ?? []);
+    if (snapshot.monthlyRate !== undefined) {
+      setMonthlyRate(snapshot.monthlyRate);
     }
-    if (paymentRes.ok) {
-      const body = (await paymentRes.json()) as { items?: PaymentItem[] };
-      setPayments(body.items ?? []);
+    const firstError = snapshot.errors[0];
+    if (firstError) {
+      setError(firstError);
     }
-    if (fundRes.ok) {
-      const body = (await fundRes.json()) as { items?: FundItem[] };
-      setFunds(body.items ?? []);
-    }
-    if (configRes.ok) {
-      const body = (await configRes.json()) as {
-        configured?: boolean;
-        value?: { designatedFundId?: string; monthlyRate?: string };
-      };
-      setConfigured(Boolean(body.configured));
-      if (body.value) {
-        setConfigFundId(body.value.designatedFundId ?? "");
-        setMonthlyRate(body.value.monthlyRate ?? "");
-      }
+  }
+
+  async function refreshAll(filterOverride?: ApplicationStatusFilter) {
+    setLoading(true);
+    try {
+      const snapshot = await fetchMembershipConsoleSnapshot(filterOverride ?? applicationFilter);
+      applySnapshot(snapshot);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load membership console data");
+    } finally {
+      setLoading(false);
     }
   }
 
   useEffect(() => {
     let active = true;
     async function init() {
-      const [appRes, memberRes, paymentRes, fundRes, configRes] = await Promise.all([
-        fetch("/api/v1/membership-applications", { credentials: "same-origin" }),
-        fetch("/api/v1/members", { credentials: "same-origin" }),
-        fetch("/api/v1/contributions/payments", { credentials: "same-origin" }),
-        fetch("/api/v1/funds?includeInactive=1", { credentials: "same-origin" }),
-        fetch("/api/v1/contributions/settings", { credentials: "same-origin" }),
-      ]);
-      if (!active) return;
-
-      if (appRes.ok) {
-        const body = (await appRes.json()) as { items?: ApplicationItem[] };
-        setApplications(body.items ?? []);
-      }
-      if (memberRes.ok) {
-        const body = (await memberRes.json()) as { items?: MemberItem[] };
-        setMembers(body.items ?? []);
-      }
-      if (paymentRes.ok) {
-        const body = (await paymentRes.json()) as { items?: PaymentItem[] };
-        setPayments(body.items ?? []);
-      }
-      if (fundRes.ok) {
-        const body = (await fundRes.json()) as { items?: FundItem[] };
-        setFunds(body.items ?? []);
-      }
-      if (configRes.ok) {
-        const body = (await configRes.json()) as {
-          configured?: boolean;
-          value?: { designatedFundId?: string; monthlyRate?: string };
-        };
-        setConfigured(Boolean(body.configured));
-        if (body.value) {
-          setConfigFundId(body.value.designatedFundId ?? "");
-          setMonthlyRate(body.value.monthlyRate ?? "");
-        }
+      try {
+        const snapshot = await fetchMembershipConsoleSnapshot(applicationFilter);
+        if (!active) return;
+        applySnapshot(snapshot);
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Unable to load membership console data");
+      } finally {
+        if (active) setLoading(false);
       }
     }
     void init();
     return () => {
       active = false;
     };
-  }, []);
+  }, [applicationFilter]);
 
   async function updateMemberStatus(id: string, status: "ACTIVE" | "INACTIVE" | "LEFT") {
     setBusy(true);
@@ -193,7 +265,10 @@ export function AdminMembershipConsole({ csrfToken }: AdminMembershipConsoleProp
           "content-type": "application/json",
           "x-kwoms-csrf": csrfToken,
         },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({
+          decision,
+          reviewNotes: reviewNotesById[id]?.trim() || null,
+        }),
       });
       const body = (await res.json().catch(() => ({}))) as {
         error?: { message?: string };
@@ -201,6 +276,11 @@ export function AdminMembershipConsole({ csrfToken }: AdminMembershipConsoleProp
       if (!res.ok) {
         throw new Error(body.error?.message || "Unable to review application");
       }
+      setReviewNotesById((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       setMessage(`Application ${decision === "APPROVE" ? "approved" : "rejected"}.`);
       await refreshAll();
     } catch (err) {
@@ -415,11 +495,21 @@ export function AdminMembershipConsole({ csrfToken }: AdminMembershipConsoleProp
   return (
     <div className="space-y-6">
       {error ? (
-        <p role="alert" className="text-sm text-red-800">
+        <div
+          role="alert"
+          className="sticky top-3 z-20 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 shadow-xs"
+        >
           {error}
-        </p>
+        </div>
       ) : null}
-      {message ? <p className="text-sm text-emerald-900">{message}</p> : null}
+      {message ? (
+        <div
+          role="status"
+          className="sticky top-3 z-20 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 shadow-xs"
+        >
+          {message}
+        </div>
+      ) : null}
 
       <section className="rounded-xl border bg-[var(--kwoms-surface)] p-6">
         <h2 className="text-lg font-semibold">Contribution Configuration</h2>
@@ -512,41 +602,133 @@ export function AdminMembershipConsole({ csrfToken }: AdminMembershipConsoleProp
       </section>
 
       <section className="rounded-xl border bg-[var(--kwoms-surface)] p-6">
-        <h2 className="text-lg font-semibold">Membership Applications</h2>
-        <div className="mt-3 space-y-2">
-          {applications
-            .filter((item) => item.status === "SUBMITTED")
-            .map((item) => (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Membership Applications</h2>
+            <p className="mt-1 text-xs text-[var(--kwoms-text-muted)]">
+              Visitor submissions from the public membership application form.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Filter membership applications by status"
+              value={applicationFilter}
+              onChange={(e) => {
+                setLoading(true);
+                setError(null);
+                setApplicationFilter(e.target.value as ApplicationStatusFilter);
+              }}
+              className="rounded-lg border px-3 py-1.5 text-xs"
+            >
+              <option value="SUBMITTED">Pending (Submitted)</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="ALL">All</option>
+            </select>
+            <button
+              type="button"
+              disabled={busy || loading}
+              onClick={() => {
+                setError(null);
+                void refreshAll();
+              }}
+              className="rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {loading ? (
+            <p className="text-sm text-[var(--kwoms-text-muted)]">Loading applications...</p>
+          ) : applications.length === 0 ? (
+            <p className="text-sm text-[var(--kwoms-text-muted)]">
+              {applicationFilter === "SUBMITTED"
+                ? "No pending membership applications."
+                : "No membership applications found for this filter."}
+            </p>
+          ) : (
+            applications.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-wrap items-center justify-between rounded border p-3"
+                className="flex flex-col gap-3 rounded-lg border border-[var(--kwoms-border)] p-4"
               >
-                <div>
-                  <p className="font-medium">{item.applicantName}</p>
-                  <p className="text-xs text-[var(--kwoms-text-muted)]">
-                    {item.phone} • {item.email ?? "No email"}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void reviewApplication(item.id, "APPROVE")}
-                    className="rounded border px-3 py-1 text-xs"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void reviewApplication(item.id, "REJECT")}
-                    className="rounded border px-3 py-1 text-xs"
-                  >
-                    Reject
-                  </button>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium">{item.applicantName}</p>
+                      <StatusBadge
+                        label={item.status}
+                        tone={
+                          item.status === "APPROVED"
+                            ? "success"
+                            : item.status === "REJECTED"
+                              ? "danger"
+                              : "warning"
+                        }
+                      />
+                    </div>
+                    <p className="text-xs text-[var(--kwoms-text-muted)]">
+                      {item.phone} • {item.email ?? "No email"}
+                      {item.occupation ? ` • ${item.occupation}` : ""}
+                    </p>
+                    {item.address ? (
+                      <p className="text-xs text-[var(--kwoms-text-muted)]">
+                        Address: {item.address}
+                      </p>
+                    ) : null}
+                    {item.notes ? (
+                      <p className="text-xs text-[var(--kwoms-text-muted)]">Notes: {item.notes}</p>
+                    ) : null}
+                    {item.reviewNotes ? (
+                      <p className="text-xs text-[var(--kwoms-text-muted)]">
+                        Review notes: {item.reviewNotes}
+                      </p>
+                    ) : null}
+                    <p className="text-xs text-[var(--kwoms-text-muted)]">
+                      Submitted:{" "}
+                      {new Intl.DateTimeFormat("en-GB", {
+                        timeZone: "Asia/Dhaka",
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(item.createdAt))}
+                    </p>
+                  </div>
+
+                  {item.status === "SUBMITTED" ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        aria-label={`Review notes for ${item.applicantName}`}
+                        value={reviewNotesById[item.id] ?? ""}
+                        onChange={(e) =>
+                          setReviewNotesById((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                        placeholder="Optional review notes"
+                        className="rounded border px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void reviewApplication(item.id, "APPROVE")}
+                        className="rounded bg-[var(--kwoms-primary)] px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void reviewApplication(item.id, "REJECT")}
+                        className="rounded border px-3 py-1 text-xs font-medium disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </div>
-            ))}
+            ))
+          )}
         </div>
       </section>
 

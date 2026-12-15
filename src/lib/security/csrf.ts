@@ -17,6 +17,23 @@ export function createSignedCsrfToken(sessionId: string, csrfSecret: string): st
   return `${nonce}.${signature}`;
 }
 
+/**
+ * Reuses the existing double-submit CSRF cookie during Server Component renders when it is valid
+ * for the active session, preventing page renders from desynchronizing `x-kwoms-csrf` from the
+ * browser's CSRF cookie.
+ */
+export function resolveServerPageCsrfToken(
+  cookieCsrfToken: string | undefined,
+  sessionId: string,
+  csrfSecret: string,
+): string {
+  const trimmed = cookieCsrfToken?.trim();
+  if (trimmed && verifySignedCsrfToken(trimmed, sessionId, csrfSecret)) {
+    return trimmed;
+  }
+  return createSignedCsrfToken(sessionId, csrfSecret);
+}
+
 function signCsrfNonce(sessionId: string, nonce: string, csrfSecret: string): string {
   return createHmac("sha256", csrfSecret)
     .update(`kwoms-csrf-v1:${sessionId}:${nonce}`, "utf8")

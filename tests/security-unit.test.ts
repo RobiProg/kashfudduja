@@ -16,6 +16,7 @@ import {
 import {
   createSignedCsrfToken,
   CSRF_HEADER_NAME,
+  resolveServerPageCsrfToken,
   validateCsrfAndOrigin,
   verifySignedCsrfToken,
 } from "@/lib/security/csrf";
@@ -238,5 +239,23 @@ describe("Milestone 2 security primitives (POL-08, POL-09, POL-12, TECH-03)", ()
     expect(await verifyPasswordHash("KwomsStrongPass!2026", digest)).toBe(true);
     expect(await verifyPasswordHash("WrongPassword!2026", digest)).toBe(false);
     expect(await verifyPasswordHash("KwomsStrongPass!2026", "malformed")).toBe(false);
+  });
+
+  it("reuses a valid CSRF cookie token during server page renders so double-submit CSRF stays in sync", () => {
+    const secret = "csrf-signing-secret-at-least-32-characters";
+    const sessionId = "session-1111";
+    const existingCookieToken = createSignedCsrfToken(sessionId, secret);
+
+    expect(resolveServerPageCsrfToken(existingCookieToken, sessionId, secret)).toBe(
+      existingCookieToken,
+    );
+
+    const rotatedForMissing = resolveServerPageCsrfToken(undefined, sessionId, secret);
+    expect(verifySignedCsrfToken(rotatedForMissing, sessionId, secret)).toBe(true);
+
+    const otherSessionToken = createSignedCsrfToken("session-2222", secret);
+    const rotatedForMismatch = resolveServerPageCsrfToken(otherSessionToken, sessionId, secret);
+    expect(rotatedForMismatch).not.toBe(otherSessionToken);
+    expect(verifySignedCsrfToken(rotatedForMismatch, sessionId, secret)).toBe(true);
   });
 });

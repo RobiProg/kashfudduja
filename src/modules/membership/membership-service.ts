@@ -1,7 +1,12 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { MemberStatus, MembershipApplicationStatus, type PrismaClient } from "@/generated/prisma";
+import {
+  MemberStatus,
+  MembershipApplicationStatus,
+  type Prisma,
+  type PrismaClient,
+} from "@/generated/prisma";
 import { getDhakaTodayDateString } from "@/lib/dates/dhaka";
 import { AppHttpError } from "@/lib/http/responses";
 import { normalizeEmailAddress, normalizePhoneNumber } from "@/lib/security/crypto";
@@ -50,6 +55,70 @@ export function getNextDhakaMonthStart(now: Date = new Date()): Date {
   return new Date(Date.UTC(year, month, 1));
 }
 
+async function assertNoDuplicateApplicant(
+  tx: Prisma.TransactionClient,
+  phone: string,
+  email: string | null,
+): Promise<void> {
+  const existingUserByPhone = await tx.user.findUnique({
+    where: { phone },
+    select: { id: true },
+  });
+  if (existingUserByPhone) {
+    throw new AppHttpError(
+      409,
+      "MEMBERSHIP_PHONE_ALREADY_REGISTERED",
+      "This phone number already belongs to a registered user",
+    );
+  }
+
+  const existingAppByPhone = await tx.membershipApplication.findFirst({
+    where: { phone, status: { in: ["SUBMITTED", "APPROVED"] } },
+    select: { id: true, status: true },
+  });
+  if (existingAppByPhone) {
+    throw new AppHttpError(
+      409,
+      existingAppByPhone.status === "SUBMITTED"
+        ? "MEMBERSHIP_APPLICATION_ALREADY_PENDING"
+        : "MEMBERSHIP_PHONE_ALREADY_REGISTERED",
+      existingAppByPhone.status === "SUBMITTED"
+        ? "A membership application for this phone number is already pending review"
+        : "This phone number has already been approved for membership",
+    );
+  }
+
+  if (email) {
+    const existingUserByEmail = await tx.user.findFirst({
+      where: { email },
+      select: { id: true },
+    });
+    if (existingUserByEmail) {
+      throw new AppHttpError(
+        409,
+        "MEMBERSHIP_EMAIL_ALREADY_REGISTERED",
+        "This email address already belongs to a registered user",
+      );
+    }
+
+    const existingAppByEmail = await tx.membershipApplication.findFirst({
+      where: { email, status: { in: ["SUBMITTED", "APPROVED"] } },
+      select: { id: true, status: true },
+    });
+    if (existingAppByEmail) {
+      throw new AppHttpError(
+        409,
+        existingAppByEmail.status === "SUBMITTED"
+          ? "MEMBERSHIP_APPLICATION_ALREADY_PENDING"
+          : "MEMBERSHIP_EMAIL_ALREADY_REGISTERED",
+        existingAppByEmail.status === "SUBMITTED"
+          ? "A membership application for this email address is already pending review"
+          : "This email address has already been approved for membership",
+      );
+    }
+  }
+}
+
 export async function submitMembershipApplication(
   prisma: PrismaClient,
   input: {
@@ -70,48 +139,47 @@ export async function submitMembershipApplication(
   const phone = normalizeApplicationPhone(input.phone);
   const email = normalizeApplicationEmail(input.email);
 
-  const existingUser = await prisma.user.findUnique({
-    where: { phone },
-    select: { id: true, role: true, member: { select: { id: true } } },
-  });
-  if (existingUser) {
-    throw new AppHttpError(
-      409,
-      "MEMBERSHIP_PHONE_ALREADY_REGISTERED",
-      "This phone number already belongs to a registered user",
-    );
-  }
+  return prisma.$transaction(async (tx) => {
+    if (typeof tx.$executeRaw === "function") {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kwoms:membership-app:phone:${phone}`}))`;
+      if (email) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kwoms:membership-app:email:${email}`}))`;
+      }
+    }
 
-  const application = await prisma.membershipApplication.create({
-    data: {
-      applicantName,
-      phone,
-      email,
-      address: input.address?.trim() || null,
-      occupation: input.occupation?.trim() || null,
-      notes: input.notes?.trim() || null,
-      status: "SUBMITTED",
-    },
-  });
+    await assertNoDuplicateApplicant(tx, phone, email);
 
-  await recordAuditEvent(prisma, {
-    action: "MEMBERSHIP_APPLICATION_SUBMITTED",
-    entityType: "MembershipApplication",
-    entityId: application.id,
-    requestId: input.requestId,
-    metadata: {
-      phone,
-      applicantName,
-      hasEmail: Boolean(email),
-    },
-  });
+    const application = await tx.membershipApplication.create({
+      data: {
+        applicantName,
+        phone,
+        email,
+        address: input.address?.trim() || null,
+        occupation: input.occupation?.trim() || null,
+        notes: input.notes?.trim() || null,
+        status: "SUBMITTED",
+      },
+    });
 
-  return {
-    id: application.id,
-    applicantName: application.applicantName,
-    status: application.status,
-    createdAt: application.createdAt,
-  };
+    await recordAuditEvent(tx, {
+      action: "MEMBERSHIP_APPLICATION_SUBMITTED",
+      entityType: "MembershipApplication",
+      entityId: application.id,
+      requestId: input.requestId,
+      metadata: {
+        phone,
+        applicantName,
+        hasEmail: Boolean(email),
+      },
+    });
+
+    return {
+      id: application.id,
+      applicantName: application.applicantName,
+      status: application.status,
+      createdAt: application.createdAt,
+    };
+  });
 }
 
 export async function listMembershipApplications(
@@ -223,6 +291,23 @@ export async function reviewMembershipApplication(
         "MEMBER_ALREADY_EXISTS",
         "A member profile already exists for this application phone",
       );
+    }
+
+    if (application.email) {
+      const existingUserByEmail = await tx.user.findFirst({
+        where: {
+          email: application.email,
+          ...(existingUser ? { id: { not: existingUser.id } } : {}),
+        },
+        select: { id: true },
+      });
+      if (existingUserByEmail) {
+        throw new AppHttpError(
+          409,
+          "EMAIL_ALREADY_REGISTERED",
+          "Email is already assigned to another user",
+        );
+      }
     }
 
     const user = existingUser
