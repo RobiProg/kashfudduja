@@ -6,7 +6,7 @@ import { getPrismaClient } from "@/lib/db/prisma";
 import { parseAuthSecurityEnv } from "@/lib/env/server";
 import { resolveCookieSecurityConfig } from "@/lib/security/cookies";
 import { hashSessionToken } from "@/lib/security/crypto";
-import { createSignedCsrfToken } from "@/lib/security/csrf";
+import { resolveServerPageCsrfToken } from "@/lib/security/csrf";
 
 export interface ServerPageSession {
   user: {
@@ -75,6 +75,10 @@ export async function getServerPageSession(): Promise<ServerPageSession | null> 
       idleExpiresAt: existing.idleExpiresAt,
       absoluteExpiresAt: existing.absoluteExpiresAt,
     },
-    csrfToken: createSignedCsrfToken(existing.id, env.csrfSigningSecret),
+    csrfToken: resolveServerPageCsrfToken(
+      cookieStore.get(cookieConfig.csrfCookieName)?.value,
+      existing.id,
+      env.csrfSigningSecret,
+    ),
   };
 }
